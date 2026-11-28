@@ -1,4 +1,4 @@
-# OTA Watch: Claude models, prompts and settings. The code loads this file
+# OTA Watch: Claude models, prompts and settings, and the site text. The code loads this file
 # (ota_watch/settings.py); nothing here is repeated in Python.
 #
 # digest:  the weekly picks (digest.py). OTA_MODEL in the environment overrides the model.
@@ -79,3 +79,77 @@ opening:
 
     This week:
     {facts}
+
+# text: every word a reader sees on the site and in the RSS feed (ota_watch/site.py). The name is also the
+# Buttondown topic tag. Values are HTML: {placeholders} are filled by the code (already escaped); text without
+# placeholders goes in as written. tests/test_copy.py fails if a value is also typed into the code or unused.
+text:
+  name: OTA Watch
+  tagline: >-
+    Federal Other Transaction (OT) awards newly public in FPDS, all listed each week, with the most remarkable
+    few picked out and summarized by Claude
+  nav_past: Past weeks
+  nav_about: About
+  nav_rss: RSS
+  footer: |-
+    Picks chosen and written up by Claude; every figure and fact line comes from the FPDS
+    records, and quotes are checked against them. Check the source before relying on anything.
+  footer_dataset: All OT records (Hugging Face)
+  footer_report: Report a problem (GitHub issue)
+  no_vendor: (no vendor)
+  n_vendors: "{n} vendors"
+  record_new: new
+  record_mod: mod {mod}
+  record_ref: "{piid} {what}, signed {signed}, {money} obligated on this action ({link})"
+  record_link: FPDS record, XML
+  quote_source: — FPDS description, {piid}
+  group_count: "{n} records, {money} obligated in all:"
+  group_on_all_page: Each is on <a href="{href}">the every-record page</a>.
+  window_launch: "Launch issue: every OT record {signed}. Defense records become public months after signing."
+  window_signed: signed {start} to {end}
+  window_start: the start
+  window_weekly: >-
+    Every OT record that appeared in FPDS after {after}, up to {until} ({signed}; Defense records become public
+    months after signing).
+  no_picks: Nothing picked out this week.
+  week_counts: >-
+    {records} records: {new} new agreements, orders or vehicles ({not_competed} not competed; {money_new}
+    obligated on them) and {mods} modifications. {money_all} obligated across all records.
+  top_heading: The {n} largest other new agreements, orders and vehicles
+  top_note: By money obligated, leaving out records in the picks above.
+  not_listed: >-
+    Not listed here: {rest} more new agreements, orders and vehicles and {mods} modifications. <a
+    href="{href}">Every record this week</a>, largest first. Dollar amounts are the money obligated by each action;
+    FPDS's "total value" fields on OT records are unreliable and are not used.
+  written_with_claude: "Written with Claude. "
+  how_made: How this is made
+  code: Code
+  all_new_heading: All new agreements, orders and vehicles ({n})
+  all_none: None.
+  all_mods_heading: All modifications ({n})
+  all_note: >-
+    Dollar amounts are the money obligated by each action. FPDS's "total value" fields on OT records are unreliable
+    and are not used. Records are sorted by size within each list.
+  all_back: "← {name}: week of {date}"
+  all_heading: Every record, week of {date}
+  all_title: "{name}: every record, {date}"
+  older: ← Older
+  newer: Newer →
+  issue_heading: "{name}: week of {date}"
+  issue_title: "{name}: {date}"
+  index_no_picks: nothing picked out
+  index_count: "{records} records, {picks} picks"
+  index_empty: No issues yet.
+  index_rss: RSS feed
+  about_title: About · {name}
+  about_heading: About {name}
+  about_intro: |-
+    Each week's federal Other Transaction (OT) records newly public in <a href="{fpds}">FPDS</a>, the federal
+    procurement database, with a few picked out and written up by Claude.
+  about_data: "Data: <a href=\"{fpds}\">FPDS</a>; every record: <a href=\"{dataset_url}\">huggingface.co/datasets/{hf_repo}</a>"
+  about_selection: "Selection: <a href=\"{digest}\">digest.py</a>"
+  about_claude: "Claude: <a href=\"{config}\">ota-watch.yaml</a>"
+  about_checks: "Checks: <a href=\"{digest}\">digest.py</a> (picks), <a href=\"{opening}\">opening.py</a> (opening)"
+  feed_description: "{tagline}. Check the source before relying on anything."
+  not_found_title: Not found · {name}
+  not_found: Not found

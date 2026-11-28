@@ -20,7 +20,9 @@ def test_about_page_hard_codes_nothing_that_drifts():
     assert "claude-" not in main.lower()
     assert not re.search(r"\$\s?\d", text)
     assert not re.search(r"\d", text), "no numbers (counts, thresholds) on the about page"
-    for stage in CONFIG.values():
+    for name, stage in CONFIG.items():
+        if name == "text":
+            continue
         assert str(stage["model"]) not in main
         for key in ("prompt", "voice"):
             for line in str(stage.get(key, "")).splitlines():

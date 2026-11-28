@@ -16,7 +16,7 @@ Every federal Other Transaction (OT) award record newly public in FPDS, listed w
 
 - Daily collection from FPDS's public feed: [collect.py](ota_watch/collect.py), [fpds.py](ota_watch/fpds.py), scheduled by [weekly.yml](.github/workflows/weekly.yml)
 - Weekly issue, picks and checks: [digest.py](ota_watch/digest.py), [opening.py](ota_watch/opening.py); prompts and model settings: [config/ota-watch.yaml](config/ota-watch.yaml)
-- Website: [site.py](ota_watch/site.py); Hugging Face dataset and card: [hf.py](ota_watch/hf.py)
+- Website: [site.py](ota_watch/site.py); every word on the site and in the feed (and the name, which is the Buttondown tag): `text:` in [config/ota-watch.yaml](config/ota-watch.yaml); Hugging Face dataset and card: [hf.py](ota_watch/hf.py)
 - Dollars are the money obligated by each action. FPDS's "total" fields on OT records are unreliable and are never shown.
 
 ## Running locally

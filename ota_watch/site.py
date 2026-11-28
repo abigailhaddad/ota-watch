@@ -30,10 +30,11 @@ from .digest import ISSUES, money
 
 FPDS_URL = "https://www.fpds.gov/"
 from .opening import kept_text
+from .settings import CONFIG
 
-TITLE = "OTA Watch"
-TAGLINE = ("Federal Other Transaction (OT) awards newly public in FPDS, all listed each week, "
-           "with the most remarkable few picked out and summarized by Claude")
+T = CONFIG["text"]   # every word the site shows (config/ota-watch.yaml)
+TITLE = T["name"]
+TAGLINE = T["tagline"]
 FEED_ITEMS = 20
 
 
@@ -57,8 +58,8 @@ def date_label(d: str) -> str:
 
 
 def page(title: str, body: str, *, root: str = "", home: bool = False) -> str:
-    past = "" if home else f'<a href="{root}index.html">Past weeks</a> '
-    past_footer = "" if home else f'<a href="{root}index.html">Past weeks</a> · '
+    past = "" if home else f'<a href="{root}index.html">{T["nav_past"]}</a> '
+    past_footer = "" if home else f'<a href="{root}index.html">{T["nav_past"]}</a> · '
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -72,16 +73,15 @@ def page(title: str, body: str, *, root: str = "", home: bool = False) -> str:
 </head>
 <body>
 <header class="site"><a class="brand" href="{root}index.html">{e(TITLE)}</a>
-<nav>{past}<a href="{root}about.html">About</a> <a href="{root}feed.xml">RSS</a></nav>
+<nav>{past}<a href="{root}about.html">{T["nav_about"]}</a> <a href="{root}feed.xml">{T["nav_rss"]}</a></nav>
 </header>
 <main>
 {body}
 </main>
-<footer class="site"><p>Picks chosen and written up by Claude; every figure and fact line comes from the FPDS
-records, and quotes are checked against them. Check the source before relying on anything.
-<a href="{root}about.html">About</a> · {past_footer}<a href="{root}feed.xml">RSS</a> ·
-<a href="{DATASET_URL}">All OT records (Hugging Face)</a> ·
-<a href="{ISSUE_URL}">Report a problem (GitHub issue)</a></p></footer>
+<footer class="site"><p>{T["footer"]}
+<a href="{root}about.html">{T["nav_about"]}</a> · {past_footer}<a href="{root}feed.xml">{T["nav_rss"]}</a> ·
+<a href="{DATASET_URL}">{T["footer_dataset"]}</a> ·
+<a href="{ISSUE_URL}">{T["footer_report"]}</a></p></footer>
 </body>
 </html>
 """
@@ -91,7 +91,7 @@ FACT_FIELDS = ["vendor", "contracting_agency", "contracting_office", "competed",
 
 
 def facts_line(r: dict) -> str:
-    bits = [r.get("vendor") or "(no vendor)"] + [r.get(f) for f in FACT_FIELDS[1:]]
+    bits = [r.get("vendor") or T["no_vendor"]] + [r.get(f) for f in FACT_FIELDS[1:]]
     return " · ".join(e(b) for b in bits if b)
 
 
@@ -101,7 +101,7 @@ def shared_facts(recs: list[dict]) -> str:
     if len(recs) == 1:
         return facts_line(recs[0])
     vendors = {r.get("vendor") for r in recs}
-    bits = [next(iter(vendors)) or "(no vendor)" if len(vendors) == 1 else f"{len(vendors)} vendors"]
+    bits = [next(iter(vendors)) or T["no_vendor"] if len(vendors) == 1 else T["n_vendors"].format(n=len(vendors))]
     bits += [recs[0].get(f) for f in FACT_FIELDS[1:] if len({r.get(f) for r in recs}) == 1]
     return " · ".join(e(b) for b in bits if b)
 
@@ -116,9 +116,9 @@ def source_url(r: dict) -> str:
 
 def record_ref(r: dict) -> str:
     mod = r.get("mod") or "0"
-    what = "new" if mod == "0" else f"mod {e(mod)}" + (f" ({e(r['mod_reason'].lower())})" if r.get("mod_reason") else "")
-    return (f"{e(r.get('piid'))} {what}, signed {e(r.get('signed'))}, "
-            f"{e(money(r.get('obligated')))} obligated on this action ({link(source_url(r), 'FPDS record, XML')})")
+    what = T["record_new"] if mod == "0" else T["record_mod"].format(mod=e(mod)) + (f" ({e(r['mod_reason'].lower())})" if r.get("mod_reason") else "")
+    return T["record_ref"].format(piid=e(r.get('piid')), what=what, signed=e(r.get('signed')),
+                                  money=e(money(r.get('obligated'))), link=link(source_url(r), T["record_link"]))
 
 
 GROUP_LIST_MAX = 3  # a pick with more records than this lists them on the every-record page, not the issue page
@@ -126,21 +126,22 @@ GROUP_LIST_MAX = 3  # a pick with more records than this lists them on the every
 
 def pick_html(n: int, p: dict, date: str | None = None) -> str:
     recs = p["records"]
+    group = T["group_count"].format(n=len(recs), money=e(money(p["obligated_total"])))
     out = [f'<article class="pick"><h2><span class="rank">{n}.</span> {e(p["headline"])}</h2>',
            f'<p class="facts">{shared_facts(recs)}</p>',
            f'<p>{e(p["why"])}</p>',
-           f'<blockquote><p>“{e(p["quote"])}”</p><footer>— FPDS description, {e(p["quote_piid"])}</footer></blockquote>']
+           f'<blockquote><p>“{e(p["quote"])}”</p><footer>{T["quote_source"].format(piid=e(p["quote_piid"]))}</footer></blockquote>']
     if len(recs) == 1:
         out.append(f'<p class="meta">{record_ref(recs[0])}</p>')
     elif len(recs) <= GROUP_LIST_MAX:
         items = "".join(f"<li>{e(r.get('vendor'))}: {record_ref(r)}</li>" for r in recs)
-        out.append(f'<p class="meta">{len(recs)} records, {e(money(p["obligated_total"]))} obligated in all:</p>'
+        out.append(f'<p class="meta">{group}</p>'
                    f'<ul class="meta">{items}</ul>')
     else:   # a large group: its records, each with its FPDS link, are on the week's every-record page
         piids = ", ".join(e(r.get("piid")) for r in recs)
-        out.append(f'<p class="meta">{len(recs)} records, {e(money(p["obligated_total"]))} obligated in all: {piids}. '
-                   f'Each is on <a href="{e(date)}-all.html">the every-record page</a>.</p>' if date else
-                   f'<p class="meta">{len(recs)} records, {e(money(p["obligated_total"]))} obligated in all: {piids}.</p>')
+        out.append(f'<p class="meta">{group} {piids}. '
+                   + T["group_on_all_page"].format(href=f"{e(date)}-all.html") + '</p>' if date else
+                   f'<p class="meta">{group} {piids}.</p>')
     out.append("</article>")
     return "\n".join(out)
 
@@ -155,13 +156,12 @@ def row_html(r: dict, desc_chars: int = 220) -> str:
 
 def window_label(issue: dict) -> str:
     w, s = issue["window"], issue["summary"]
-    signed = (f"signed {date_label(s['signed_from'])} to {date_label(s['signed_to'])}"
+    signed = (T["window_signed"].format(start=date_label(s['signed_from']), end=date_label(s['signed_to']))
               if s.get("signed_from") else "")
     if w["kind"] == "signed":
-        return f"Launch issue: every OT record {signed}. Defense records become public months after signing."
-    after = date_label(w["first_seen_after"][:10]) if w.get("first_seen_after") else "the start"
-    return (f"Every OT record that appeared in FPDS after {after}, up to {date_label(w['first_seen_to'][:10])} "
-            f"({signed}; Defense records become public months after signing).")
+        return T["window_launch"].format(signed=signed)
+    after = date_label(w["first_seen_after"][:10]) if w.get("first_seen_after") else T["window_start"]
+    return T["window_weekly"].format(after=after, until=date_label(w['first_seen_to'][:10]), signed=signed)
 
 
 def issue_content(issue: dict) -> str:
@@ -169,30 +169,29 @@ def issue_content(issue: dict) -> str:
     lead = kept_text(issue)   # the checked opening (opening.py), if it passed
     parts = ([f'<p class="lede opening">{e(lead)}</p>'] if lead else []) + [f'<p class="lede">{e(window_label(issue))}</p>']
     if not issue["picks"]:
-        parts.append("<p>Nothing picked out this week.</p>")
+        parts.append(f"<p>{T['no_picks']}</p>")
     parts += [pick_html(i, p, issue["date"]) for i, p in enumerate(issue["picks"], 1)]
     # the week's counts come after the picks, with the full lists they describe
-    parts.append(f'<p>{s["records"]:,} records: {s["new_awards"]:,} new agreements, orders or vehicles '
-                 f'({s["new_not_competed"]:,} not competed; {e(money(s["obligated_new"]))} obligated on them) and '
-                 f'{s["modifications"]:,} modifications. {e(money(s["obligated_all"]))} obligated across all records.</p>')
+    parts.append("<p>" + T["week_counts"].format(
+        records=f'{s["records"]:,}', new=f'{s["new_awards"]:,}', not_competed=f'{s["new_not_competed"]:,}',
+        money_new=e(money(s["obligated_new"])), mods=f'{s["modifications"]:,}',
+        money_all=e(money(s["obligated_all"]))) + "</p>")
     top, rest_new, mods = week_lists(issue)
     if top:
-        parts.append(f'<section class="all"><h2>The {len(top)} largest other new agreements, orders and vehicles</h2>'
-                     '<p class="note">By money obligated, leaving out records in the picks above.</p>'
+        parts.append(f'<section class="all"><h2>{T["top_heading"].format(n=len(top))}</h2>'
+                     f'<p class="note">{T["top_note"]}</p>'
                      "<ul>" + "".join(row_html(r, SHORT_DESC) for r in top) + "</ul></section>")
-    parts.append(f'<p class="note">Not listed here: {rest_new:,} more new agreements, orders and vehicles and '
-                 f'{len(mods):,} modifications. <a href="{e(issue["date"])}-all.html">Every record this week</a>, '
-                 "largest first. Dollar amounts are the money obligated by each action; FPDS's \"total value\" fields "
-                 "on OT records are unreliable and are not used.</p>")
+    parts.append('<p class="note">' + T["not_listed"].format(
+        rest=f"{rest_new:,}", mods=f"{len(mods):,}", href=f'{e(issue["date"])}-all.html') + "</p>")
     parts.append(how_line(bool(lead or issue["picks"])))
     return "\n".join(parts)
 
 
 def how_line(claude_wrote: bool) -> str:
-    """The last line of every issue (page and feed): a link to the about page (2026-11-28). "Written with Claude."
+    """The last line of every issue (page and feed): a link to the about page (2026-11-28). text.written_with_claude
     only when Claude wrote something in the issue (picks or the opening)."""
-    link = f'<a href="{e(SITE_URL)}/about">How this is made</a> · <a href="{e(PROJECT_URL)}">Code</a>'
-    return f'<p class="note how">{"Written with Claude. " if claude_wrote else ""}{link}</p>'
+    link = f'<a href="{e(SITE_URL)}/about">{T["how_made"]}</a> · <a href="{e(PROJECT_URL)}">{T["code"]}</a>'
+    return f'<p class="note how">{T["written_with_claude"] if claude_wrote else ""}{link}</p>'
 
 
 WEEK_TOP = 5       # the issue page lists this many new records (largest obligation first, picks left out)
@@ -218,57 +217,58 @@ def all_records_content(issue: dict) -> str:
     new = [r for r in issue["records"] if _is_new(r)]
     mods = [r for r in issue["records"] if not _is_new(r)]
     parts = [f'<p class="lede">{e(window_label(issue))}</p>',
-             f'<section class="all"><h2>All new agreements, orders and vehicles ({len(new)})</h2>'
-             + ("<ul>" + "".join(row_html(r) for r in new) + "</ul>" if new else "<p>None.</p>") + "</section>"]
+             f'<section class="all"><h2>{T["all_new_heading"].format(n=len(new))}</h2>'
+             + ("<ul>" + "".join(row_html(r) for r in new) + "</ul>" if new else f"<p>{T['all_none']}</p>") + "</section>"]
     if mods:
-        parts.append(f'<section class="all"><h2>All modifications ({len(mods)})</h2>'
+        parts.append(f'<section class="all"><h2>{T["all_mods_heading"].format(n=len(mods))}</h2>'
                      + "<ul>" + "".join(row_html(r) for r in mods) + "</ul></section>")
-    parts.append('<p class="note">Dollar amounts are the money obligated by each action. FPDS\'s "total value" '
-                 "fields on OT records are unreliable and are not used. Records are sorted by size within each list.</p>")
+    parts.append(f'<p class="note">{T["all_note"]}</p>')
     return "\n".join(parts)
 
 
 def all_records_page(issue: dict) -> str:
     d = issue["date"]
-    body = (f'<p class="dateline"><a href="{e(d)}.html">← {e(TITLE)}: week of {e(date_label(d))}</a></p>'
-            f'<h1>Every record, week of {e(date_label(d))}</h1>\n' + all_records_content(issue))
-    return page(f"{TITLE}: every record, {date_label(d)}", body, root="../")
+    body = (f'<p class="dateline"><a href="{e(d)}.html">{T["all_back"].format(name=e(TITLE), date=e(date_label(d)))}</a></p>'
+            f'<h1>{T["all_heading"].format(date=e(date_label(d)))}</h1>\n' + all_records_content(issue))
+    return page(T["all_title"].format(name=TITLE, date=date_label(d)), body, root="../")
 
 
 def issue_page(issue: dict, prev: str | None, nxt: str | None) -> str:
-    nav = ([f'<a href="{e(prev)}.html">← Older</a>'] if prev else []) + \
-          ([f'<a href="{e(nxt)}.html">Newer →</a>'] if nxt else [])
-    body = (f'<p class="dateline">{e(date_label(issue["date"]))}</p><h1>{e(TITLE)}: week of {e(date_label(issue["date"]))}</h1>\n'
+    nav = ([f'<a href="{e(prev)}.html">{T["older"]}</a>'] if prev else []) + \
+          ([f'<a href="{e(nxt)}.html">{T["newer"]}</a>'] if nxt else [])
+    heading = T["issue_heading"].format(name=e(TITLE), date=e(date_label(issue["date"])))
+    body = (f'<p class="dateline">{e(date_label(issue["date"]))}</p><h1>{heading}</h1>\n'
             + issue_content(issue) + (f'\n<p class="pager">{" · ".join(nav)}</p>' if nav else ""))
-    return page(f"{TITLE}: {date_label(issue['date'])}", body, root="../")
+    return page(T["issue_title"].format(name=TITLE, date=date_label(issue['date'])), body, root="../")
 
 
 def index_page(issues: list[dict]) -> str:
     rows = []
     for i in reversed(issues):
-        top = i["picks"][0]["headline"] if i["picks"] else "nothing picked out"
+        top = i["picks"][0]["headline"] if i["picks"] else T["index_no_picks"]
+        count = T["index_count"].format(records=f'{i["summary"]["records"]:,}', picks=len(i["picks"]))
         rows.append(f'<li><span class="date">{e(date_label(i["date"]))}</span> '
                     f'<a href="issues/{e(i["date"])}.html">{e(top)}</a> '
-                    f'<span class="count">{i["summary"]["records"]:,} records, {len(i["picks"])} picks</span></li>')
-    lst = '<ul class="weeks">' + "".join(rows) + "</ul>" if rows else "<p>No issues yet.</p>"
+                    f'<span class="count">{count}</span></li>')
+    lst = '<ul class="weeks">' + "".join(rows) + "</ul>" if rows else f"<p>{T['index_empty']}</p>"
     return page(TITLE, f'<h1>{e(TITLE)}</h1>\n<p class="lede">{e(TAGLINE)}. '
-                       f'<a href="about.html">About</a> · <a href="feed.xml">RSS feed</a></p>\n{lst}', home=True)
+                       f'<a href="about.html">{T["nav_about"]}</a> · <a href="feed.xml">{T["index_rss"]}</a></p>\n{lst}', home=True)
 
 
 def about_page() -> str:
     # 2026-11-28: one sentence on what is covered and from where, then one link per pipeline step. Models, counts
     # and thresholds live in the linked files, not here (tests/test_about.py checks).
     src = f"{PROJECT_URL}/blob/main"
-    body = f"""<h1>About {e(TITLE)}</h1>
-<p>Each week's federal Other Transaction (OT) records newly public in <a href="{FPDS_URL}">FPDS</a>, the federal
-procurement database, with a few picked out and written up by Claude.</p>
+    digest, opening = f"{e(src)}/ota_watch/digest.py", f"{e(src)}/ota_watch/opening.py"
+    body = f"""<h1>{T["about_heading"].format(name=e(TITLE))}</h1>
+<p>{T["about_intro"].format(fpds=FPDS_URL)}</p>
 <ul>
-<li>Data: <a href="{FPDS_URL}">FPDS</a>; every record: <a href="{e(DATASET_URL)}">huggingface.co/datasets/{e(HF_REPO_ID)}</a></li>
-<li>Selection: <a href="{e(src)}/ota_watch/digest.py">digest.py</a></li>
-<li>Claude: <a href="{e(src)}/config/ota-watch.yaml">ota-watch.yaml</a></li>
-<li>Checks: <a href="{e(src)}/ota_watch/digest.py">digest.py</a> (picks), <a href="{e(src)}/ota_watch/opening.py">opening.py</a> (opening)</li>
+<li>{T["about_data"].format(fpds=FPDS_URL, dataset_url=e(DATASET_URL), hf_repo=e(HF_REPO_ID))}</li>
+<li>{T["about_selection"].format(digest=digest)}</li>
+<li>{T["about_claude"].format(config=f"{e(src)}/config/ota-watch.yaml")}</li>
+<li>{T["about_checks"].format(digest=digest, opening=opening)}</li>
 </ul>"""
-    return page(f"About · {TITLE}", body)
+    return page(T["about_title"].format(name=TITLE), body)
 
 
 def feed_xml(issues: list[dict]) -> str:
@@ -277,13 +277,13 @@ def feed_xml(issues: list[dict]) -> str:
     built = max((dt.datetime.fromisoformat(i["built_at"]) for i in newest), default=dt.datetime(2026, 10, 22, tzinfo=dt.timezone.utc))
     out = ['<?xml version="1.0" encoding="UTF-8"?>', '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">',
            "<channel>", f"<title>{x(TITLE)}</title>", f"<link>{SITE_URL}/</link>",
-           f"<description>{x(TAGLINE)}. Check the source before relying on anything.</description>",
+           f"<description>{x(T['feed_description'].format(tagline=TAGLINE))}</description>",
            "<language>en-us</language>", f'<atom:link href="{SITE_URL}/feed.xml" rel="self" type="application/rss+xml"/>',
            f"<lastBuildDate>{format_datetime(built.astimezone(dt.timezone.utc), usegmt=True)}</lastBuildDate>"]
     for i in newest:
         url = f"{SITE_URL}/issues/{i['date']}"
         t = dt.datetime.fromisoformat(i["built_at"]).astimezone(dt.timezone.utc)
-        out += ["<item>", f"<title>{x(TITLE)}: week of {x(date_label(i['date']))}</title>", f"<link>{url}</link>",
+        out += ["<item>", f"<title>{x(T['issue_heading'].format(name=TITLE, date=date_label(i['date'])))}</title>", f"<link>{url}</link>",
                 f'<guid isPermaLink="true">{url}</guid>', f"<pubDate>{format_datetime(t, usegmt=True)}</pubDate>",
                 f"<description>{x(issue_content(i))}</description>", "</item>"]
     return "\n".join(out + ["</channel>", "</rss>"]) + "\n"
@@ -335,8 +335,8 @@ def build(issues: list[dict], out: Path) -> list[str]:
         shutil.rmtree(out)
     (out / "issues").mkdir(parents=True)
     files = {"index.html": index_page(issues), "about.html": about_page(), "feed.xml": feed_xml(issues),
-             "style.css": CSS, "404.html": page(f"Not found · {TITLE}",
-                                                '<h1>Not found</h1><p><a href="/index.html">Past weeks</a></p>', root="/")}
+             "style.css": CSS, "404.html": page(T["not_found_title"].format(name=TITLE),
+                                                f'<h1>{T["not_found"]}</h1><p><a href="/index.html">{T["nav_past"]}</a></p>', root="/")}
     for k, i in enumerate(issues):
         prev = issues[k - 1]["date"] if k > 0 else None
         nxt = issues[k + 1]["date"] if k + 1 < len(issues) else None

@@ -43,6 +43,7 @@ import requests
 
 from . import collect, fpds
 from .config import HF_REPO_ID, PROJECT_URL, SITE_HOST, SITE_URL
+from .settings import CONFIG
 
 REPO_ID = HF_REPO_ID
 PARQUET = "data/ot_documents.parquet"
@@ -268,7 +269,7 @@ def card(rows: list[dict], built: str, dictionary: str = "") -> str:
              f"days after signing (10th-90th percentile {q['p10']}-{q['p90']}).")
     return f"""---
 license: other
-pretty_name: OTA Watch - every federal Other Transaction record in FPDS
+pretty_name: {CONFIG["text"]["name"]} - every federal Other Transaction record in FPDS
 tags: [government, procurement, other-transactions, fpds, defense]
 configs:
 - config_name: default
