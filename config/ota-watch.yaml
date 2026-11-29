@@ -153,3 +153,14 @@ text:
   feed_description: "{tagline}. Check the source before relying on anything."
   not_found_title: Not found · {name}
   not_found: Not found
+  # the email (ota_watch/newsletter.py): Markdown. The topic tag is name, above.
+  email_subject: "{name}, week of {date}"
+  email_example: "[Example] "
+  email_lead: >-
+    {records} Other Transaction records showed up in FPDS this week. Defense records become public months after
+    they are signed.
+  email_top_heading: Top item
+  email_more_heading: Also picked out
+  email_and_rest: " and [the rest]({url})"
+  email_everything: "[The week's page]({url}) has the week's counts and the largest other new awards. [Every record]({all_url}), largest first."
+  email_how_line: "{written}[{how_made}]({site_url}/about) · [{code}]({project_url})"

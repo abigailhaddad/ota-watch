@@ -9,6 +9,7 @@ dependencies = [
     "pyarrow>=26.0.1",
     "pyyaml>=6.0.3",
     "requests>=2.32",
+    "topic-mail @ git+https://github.com/abigailhaddad/topic-mail@dcd7fd5",
 ]
 
 [dependency-groups]
