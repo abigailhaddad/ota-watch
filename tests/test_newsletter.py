@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 import pytest
+from topic_mail import checks
 
 from ota_watch import newsletter as N
 
@@ -50,8 +51,8 @@ def test_house_rules(f):
     # links show record numbers or short phrases, never a whole headline
     for text in re.findall(r"\[([^\]]+)\]\(", b):
         assert len(text) <= 25 and text not in top, text
-    assert lines[-1] == ("Written with Claude. [How this is made](https://ota-watch.abigailhaddad.com/about) · "
-                         "[Code](https://github.com/abigailhaddad/ota-watch)")
+    assert not checks.footer_problems(b, "https://ota-watch.abigailhaddad.com/about",
+                                      "https://github.com/abigailhaddad/ota-watch", claude=True)
 
 
 def test_rendered_email_from_a_committed_issue():
@@ -73,7 +74,8 @@ def test_no_picks_has_no_top_item_and_no_claude_line():
     issue = {**json.loads(ISSUE.read_text()), "picks": []}
     b = N.body(issue)
     assert "Top item" not in b and "Nothing picked out this week." in b
-    assert b.splitlines()[-1].startswith("[How this is made](")
+    assert not checks.footer_problems(b, "https://ota-watch.abigailhaddad.com/about",
+                                      "https://github.com/abigailhaddad/ota-watch", claude=False)
 
 
 def test_default_is_a_draft_of_the_week(calls):
@@ -89,7 +91,7 @@ def test_send_of_this_weeks_issue(calls):
 
 def test_send_of_an_old_issue_is_held_as_a_draft_and_fails(calls, capsys):
     # held -> red: the draft is still saved, the run exits non-zero so notify opens an issue
-    assert N.main([str(ISSUE), "--mode", "send"], today=dt.date(2026, 11, 30)) == N.HELD == 2
+    assert N.main([str(ISSUE), "--mode", "send"], today=dt.date(2026, 11, 30)) == N.HELD == 3
     assert calls[0]["mode"] == "draft"
     assert "NOT SENDING" in capsys.readouterr().err
 

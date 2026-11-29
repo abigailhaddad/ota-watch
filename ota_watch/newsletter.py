@@ -10,7 +10,7 @@ first, and never sends the same edition (the issue date) twice, so a rerun is sa
 
 --example labels the draft with text.email_example and gives it its own edition, so it never counts as the week's.
 A send of an issue from an earlier week is held: it is saved as a draft, the reason goes to stderr, and the exit
-code is 2 so the workflow run fails and its notify job opens an issue.
+code is 3 (topic_mail.HELD_EXIT) so the workflow run fails and its notify job opens an issue.
 
 Named newsletter.py, not email.py, so it can never shadow the standard library's email package.
 """
@@ -22,14 +22,14 @@ import json
 import sys
 from pathlib import Path
 
-from topic_mail import send
+from topic_mail import HELD_EXIT, footer, send
 
 from .config import PROJECT_URL, SITE_URL
 from .digest import ISSUES, same_week
 from .site import GROUP_LIST_MAX, T, TITLE, date_label, source_url
 
 TOPIC = TITLE   # the Buttondown tag: text.name in config/ota-watch.yaml, the same as the hub's site.yaml tag
-HELD = 2        # exit code when a send was held and saved as a draft instead
+HELD = HELD_EXIT   # 3: exit code when a send was held and saved as a draft instead
 
 
 def md(s) -> str:
@@ -65,8 +65,8 @@ def body(issue: dict) -> str:
         out += [f"- {ids(p, all_url)} · {md(p['headline'])}" for p in picks[1:]]
         out.append("")
     out += [T["email_everything"].format(url=url, all_url=all_url), ""]
-    out.append(T["email_how_line"].format(written=T["written_with_claude"] if picks else "", how_made=T["how_made"],
-                                          site_url=SITE_URL, code=T["code"], project_url=PROJECT_URL))
+    # the last line: topic_mail's footer, linking this site's about page; "Written with Claude." only with picks
+    out.append(footer(f"{SITE_URL}/about", PROJECT_URL, claude=bool(picks)))
     return "\n".join(out)
 
 

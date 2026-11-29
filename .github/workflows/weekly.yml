@@ -19,7 +19,8 @@ name: OTA Watch
 # repository variable SEND_ENABLED is "true"; otherwise it saves a checked Buttondown draft. A manual run with
 # example: true skips everything else and saves an "[Example]" draft of the newest issue, with a test copy to
 # the PREVIEW_TO secret if set. A held send (the newest issue is not this week's) is saved as a draft and the
-# run fails at the end, after the Hugging Face and SQLite steps.
+# run fails at the end, after the Hugging Face and SQLite steps. The arguments come from topic-mail's send-mode
+# action; a failed run opens an issue through topic-mail's notify workflow.
 #
 # Secrets: ANTHROPIC_API_KEY, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, HF_TOKEN, BUTTONDOWN_API_KEY
 # (the Federal Data Stories list), PREVIEW_TO (optional: test-copy address for example drafts).
@@ -40,7 +41,6 @@ on:
 
 permissions:
   contents: write
-  issues: write
 
 concurrency:
   group: weekly
@@ -92,26 +92,35 @@ jobs:
           wranglerVersion: "4.42.0"
           command: pages deploy site/dist --project-name=${{ vars.CLOUDFLARE_PROJECT || 'ota-watch' }} --branch=main
       # After the deploy, so the email's links to the week's pages work. continue-on-error so the Hugging Face and
-      # SQLite steps still run; the last step fails the run if this one failed (a held send exits 2).
+      # SQLite steps still run; the last step fails the run if this one failed (a held send exits 3).
+      # Mondays only (or digest: true, or an example): this gate stays here, outside send-mode.
+      - name: Is today an email day?
+        id: email_day
+        env:
+          EXAMPLE_INPUT: ${{ inputs.example }}
+          DIGEST_INPUT: ${{ inputs.digest }}
+        run: |
+          if [ "$EXAMPLE_INPUT" != "true" ] && [ "$DIGEST_INPUT" != "true" ] && [ "$(date -u +%u)" != "1" ]; then
+            echo "not Monday; no email today"; echo "go=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "go=true" >> "$GITHUB_OUTPUT"
+          fi
+      # send-mode: a scheduled run sends with SEND_ENABLED "true", else drafts; a manual run drafts; example: true
+      # saves an [Example] draft (a test copy to PREVIEW_TO if set). Skips quietly while the topic has no
+      # Buttondown key and SEND_ENABLED is off.
       - name: Email the week's issue (Mondays only)
         id: newsletter
+        if: steps.email_day.outputs.go == 'true'
         continue-on-error: true
-        run: |
-          if [ "${{ inputs.example }}" != "true" ] && [ -z "$BUTTONDOWN_API_KEY" ] && [ "${{ vars.SEND_ENABLED }}" != "true" ]; then
-            echo "No BUTTONDOWN_API_KEY secret and SEND_ENABLED is not true: this topic's email is not set up yet; skipping it."; exit 0
-          fi
-          if [ "${{ inputs.example }}" = "true" ]; then
-            ARGS=(--example)
-            if [ -n "$PREVIEW_TO" ]; then ARGS+=(--preview-to "$PREVIEW_TO"); else echo "PREVIEW_TO is not set: the example draft gets no test copy."; fi
-          elif [ "${{ inputs.digest }}" != "true" ] && [ "$(date -u +%u)" != "1" ]; then
-            echo "not Monday; no email today"; exit 0
-          elif [ "${{ github.event_name }}" = "schedule" ] && [ "${{ vars.SEND_ENABLED }}" = "true" ]; then
-            ARGS=(--mode send)
-          else
-            echo "Not a scheduled run with SEND_ENABLED=true: saving a checked draft in Buttondown, sending nothing."
-            ARGS=(--mode draft)
-          fi
-          uv run python -m ota_watch.newsletter "${ARGS[@]}"
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@3d09370
+        with:
+          run: uv run python -m ota_watch.newsletter
+          example: ${{ inputs.example }}
+          send-enabled: ${{ vars.SEND_ENABLED }}
+          default-mode: draft
+          example-args: --example
+          preview-required: "false"
+          skip-if-unconfigured: "true"
       - name: Update the Hugging Face dataset
         if: ${{ !inputs.example }}
         env:
@@ -149,14 +158,12 @@ jobs:
   # Not for an example run, so a test dispatch never opens an issue.
   notify:
     needs: weekly
-    if: ${{ always() && (needs.weekly.result == 'failure' || needs.weekly.result == 'cancelled') && !(github.event_name == 'workflow_dispatch' && inputs.example) }}
-    runs-on: ubuntu-latest
-    steps:
-      - name: Open or comment on issue on failure
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          title="OTA Watch daily run failed"
-          body="Run ${{ needs.weekly.result }}: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
-          num=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "in:title \"$title\"" --json number -q '.[0].number')
-          if [ -n "$num" ]; then gh issue comment "$num" -R "$GITHUB_REPOSITORY" --body "$body"; else gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body "$body"; fi
+    if: always()
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@3d09370
+    permissions:
+      issues: write
+    with:
+      result: ${{ needs.weekly.result }}
+      title: OTA Watch daily run failed
+      example: ${{ inputs.example == true }}
+      # no mode: this workflow has no mode input (notify's default "" is what inputs.mode would give)

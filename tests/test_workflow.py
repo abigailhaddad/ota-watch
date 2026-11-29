@@ -1,40 +1,59 @@
 """2026-11-28: the weekly workflow sends email only on a scheduled run with SEND_ENABLED=true, a held send fails
-the run without skipping the later steps, and an example dispatch never opens a failure issue."""
+the run without skipping the later steps, and an example dispatch never opens a failure issue. 2026-11-29: the
+arguments come from topic-mail's send-mode action, and failures open issues through its notify workflow."""
 from pathlib import Path
 
 import yaml
 
 WF = yaml.safe_load((Path(__file__).resolve().parent.parent / ".github" / "workflows" / "weekly.yml").read_text())
 STEPS = {s.get("name"): s for s in WF["jobs"]["weekly"]["steps"] if s.get("name")}
+TOPIC_MAIL = "abigailhaddad/topic-mail/.github/"
+PIN = "@3d09370"
+GATE = "Is today an email day?"
+EMAIL = "Email the week's issue (Mondays only)"
+FAIL = "Fail the run if the email step failed or held a send"
 
 
 def test_email_step_sends_only_on_a_scheduled_run_with_send_enabled():
-    s = STEPS["Email the week's issue (Mondays only)"]
-    run = s["run"]
-    assert run.count("--mode send") == 1
-    send_branch = run[:run.index("--mode send")].rsplit("elif", 1)[1]
-    assert '"${{ github.event_name }}" = "schedule"' in send_branch and "vars.SEND_ENABLED }}\" = \"true\"" in send_branch
-    assert "--mode draft" in run and "--example" in run and '--preview-to "$PREVIEW_TO"' in run
+    s = STEPS[EMAIL]
+    assert s["uses"] == TOPIC_MAIL + "actions/send-mode" + PIN
+    w = s["with"]
+    assert w["run"] == "uv run python -m ota_watch.newsletter"
+    assert w["send-enabled"] == "${{ vars.SEND_ENABLED }}" and w["example"] == "${{ inputs.example }}"
+    # the default automatic events are schedule and workflow_run (this workflow has no workflow_run), so a manual
+    # run without example drafts: default-mode draft
+    assert "automatic-events" not in w and "send-args" not in w and "draft-args" not in w
+    assert w["default-mode"] == "draft" and w["example-args"] == "--example"
+    assert w["preview-required"] == "false" and w["skip-if-unconfigured"] == "true"
+
+
+def test_email_only_on_mondays_unless_digest_or_example():
+    gate = STEPS[GATE]
+    assert STEPS[EMAIL]["if"] == "steps.email_day.outputs.go == 'true'" and gate["id"] == "email_day"
+    assert gate["env"] == {"EXAMPLE_INPUT": "${{ inputs.example }}", "DIGEST_INPUT": "${{ inputs.digest }}"}
+    assert '"$(date -u +%u)" != "1"' in gate["run"]
 
 
 def test_email_failure_or_held_send_fails_the_run_at_the_end():
-    s = STEPS["Email the week's issue (Mondays only)"]
+    s = STEPS[EMAIL]
     assert s["continue-on-error"] is True and s["id"] == "newsletter"
+    assert "held-exit" not in s["with"]   # send-mode's default, 3 = topic_mail.HELD_EXIT = newsletter.HELD
     names = list(STEPS)
-    last = "Fail the run if the email step failed or held a send"
-    assert names[-1] == last and "steps.newsletter.outcome == 'failure'" in STEPS[last]["if"]
-    assert names.index("Deploy to Cloudflare Pages") < names.index("Email the week's issue (Mondays only)")
+    assert names[-1] == FAIL and "steps.newsletter.outcome == 'failure'" in STEPS[FAIL]["if"]
+    assert names.index("Deploy to Cloudflare Pages") < names.index(GATE) < names.index(EMAIL)
 
 
 def test_example_runs_only_the_email():
     assert WF[True]["workflow_dispatch"]["inputs"]["example"]["type"] == "boolean"
     for name, s in STEPS.items():
-        if name not in ("Email the week's issue (Mondays only)", "Fail the run if the email step failed or held a send"):
+        if name not in (GATE, EMAIL, FAIL):
             assert s.get("if") == "${{ !inputs.example }}", name
 
 
 def test_notify_skips_example_runs_and_can_open_issues():
     n = WF["jobs"]["notify"]
-    assert n["needs"] == "weekly" and "always()" in n["if"] and "'cancelled'" in n["if"]
-    assert "github.event_name == 'workflow_dispatch' && inputs.example" in n["if"]
-    assert WF["permissions"]["issues"] == "write"
+    assert n["uses"] == TOPIC_MAIL + "workflows/notify.yml" + PIN
+    assert n["needs"] == "weekly" and n["if"] == "always()" and n["permissions"] == {"issues": "write"}
+    assert n["with"] == {"result": "${{ needs.weekly.result }}", "title": "OTA Watch daily run failed",
+                         "example": "${{ inputs.example == true }}"}
+    assert WF["permissions"] == {"contents": "write"}

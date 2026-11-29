@@ -25,6 +25,8 @@ import urllib.parse
 from email.utils import format_datetime
 from pathlib import Path
 
+from topic_mail.text import TEXT as TOPIC_MAIL_TEXT
+
 from .config import DATASET_URL, HF_REPO_ID, ISSUE_URL, PROJECT_URL, SITE_URL
 from .digest import ISSUES, money
 
@@ -33,6 +35,8 @@ from .opening import kept_text
 from .settings import CONFIG
 
 T = CONFIG["text"]   # every word the site shows (config/ota-watch.yaml)
+# the how-this-is-made line's words are the newsletter footer's, in topic-mail's text.yaml (footer:)
+FOOTER = TOPIC_MAIL_TEXT["footer"]
 TITLE = T["name"]
 TAGLINE = T["tagline"]
 FEED_ITEMS = 20
@@ -188,10 +192,11 @@ def issue_content(issue: dict) -> str:
 
 
 def how_line(claude_wrote: bool) -> str:
-    """The last line of every issue (page and feed): a link to the about page (2026-11-28). text.written_with_claude
-    only when Claude wrote something in the issue (picks or the opening)."""
-    link = f'<a href="{e(SITE_URL)}/about">{T["how_made"]}</a> · <a href="{e(PROJECT_URL)}">{T["code"]}</a>'
-    return f'<p class="note how">{T["written_with_claude"] if claude_wrote else ""}{link}</p>'
+    """The last line of every issue (page and feed): a link to the about page (2026-11-28), in the email footer's
+    words (topic-mail's text.yaml). "Written with Claude." only when Claude wrote something in the issue (picks or
+    the opening)."""
+    link = f'<a href="{e(SITE_URL)}/about">{FOOTER["how"]}</a> · <a href="{e(PROJECT_URL)}">{FOOTER["code"]}</a>'
+    return f'<p class="note how">{FOOTER["claude"] if claude_wrote else ""}{link}</p>'
 
 
 WEEK_TOP = 5       # the issue page lists this many new records (largest obligation first, picks left out)
