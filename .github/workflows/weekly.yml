@@ -14,8 +14,16 @@ name: OTA Watch
 # The Hugging Face dataset (OTA_HF_REPO, see ota_watch/config.py) is every OT document
 # FPDS has, with documents.csv laid over it; see ota_watch/hf.py.
 #
-# Secrets: ANTHROPIC_API_KEY, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, HF_TOKEN.
-# Variables (optional): ANTHROPIC_WORKSPACE_ID, CLOUDFLARE_PROJECT.
+# Mondays (or with digest: true), after the deploy: the week's email, the "OTA Watch" topic of the Federal
+# Data Stories newsletter (ota_watch/newsletter.py, via topic-mail). A scheduled run sends it only when the
+# repository variable SEND_ENABLED is "true"; otherwise it saves a checked Buttondown draft. A manual run with
+# example: true skips everything else and saves an "[Example]" draft of the newest issue, with a test copy to
+# the PREVIEW_TO secret if set. A held send (the newest issue is not this week's) is saved as a draft and the
+# run fails at the end, after the Hugging Face and SQLite steps.
+#
+# Secrets: ANTHROPIC_API_KEY, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, HF_TOKEN, BUTTONDOWN_API_KEY
+# (the Federal Data Stories list), PREVIEW_TO (optional: test-copy address for example drafts).
+# Variables (optional): ANTHROPIC_WORKSPACE_ID, CLOUDFLARE_PROJECT, SEND_ENABLED.
 on:
   schedule:
     - cron: "0 12 * * *"
@@ -23,6 +31,10 @@ on:
     inputs:
       digest:
         description: "Build this week's issue (calls Claude) even if it isn't Monday"
+        type: boolean
+        default: false
+      example:
+        description: "Only an [Example] draft of the newest issue's email, plus a test copy to PREVIEW_TO; nothing else runs"
         type: boolean
         default: false
 
@@ -41,6 +53,8 @@ jobs:
     env:
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
+      BUTTONDOWN_API_KEY: ${{ secrets.BUTTONDOWN_API_KEY }}
+      PREVIEW_TO: ${{ secrets.PREVIEW_TO }}
       PYTHONUNBUFFERED: "1"
     steps:
       - uses: actions/checkout@v4
@@ -48,14 +62,17 @@ jobs:
       - run: uv sync --frozen
       - run: uv run pytest -q
       - name: Collect FPDS OT documents
+        if: ${{ !inputs.example }}
         run: uv run python -m ota_watch.collect
       - name: Build this week's issue (Mondays only; calls Claude)
+        if: ${{ !inputs.example }}
         run: |
           if [ "${{ inputs.digest }}" != "true" ] && [ "$(date -u +%u)" != "1" ]; then
             echo "not Monday; no issue today"; exit 0
           fi
           uv run python -m ota_watch.digest
       - name: Commit data
+        if: ${{ !inputs.example }}
         run: |
           git config user.name "ota-watch bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -64,15 +81,36 @@ jobs:
           git commit -m "Daily data $(date -u +%Y-%m-%d)"
           git push
       - name: Build site
+        if: ${{ !inputs.example }}
         run: uv run python -m ota_watch.site --out site/dist
       - name: Deploy to Cloudflare Pages
+        if: ${{ !inputs.example }}
         uses: cloudflare/wrangler-action@v3
         with:
           apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           wranglerVersion: "4.42.0"
           command: pages deploy site/dist --project-name=${{ vars.CLOUDFLARE_PROJECT || 'ota-watch' }} --branch=main
+      # After the deploy, so the email's links to the week's pages work. continue-on-error so the Hugging Face and
+      # SQLite steps still run; the last step fails the run if this one failed (a held send exits 2).
+      - name: Email the week's issue (Mondays only)
+        id: newsletter
+        continue-on-error: true
+        run: |
+          if [ "${{ inputs.example }}" = "true" ]; then
+            ARGS=(--example)
+            if [ -n "$PREVIEW_TO" ]; then ARGS+=(--preview-to "$PREVIEW_TO"); else echo "PREVIEW_TO is not set: the example draft gets no test copy."; fi
+          elif [ "${{ inputs.digest }}" != "true" ] && [ "$(date -u +%u)" != "1" ]; then
+            echo "not Monday; no email today"; exit 0
+          elif [ "${{ github.event_name }}" = "schedule" ] && [ "${{ vars.SEND_ENABLED }}" = "true" ]; then
+            ARGS=(--mode send)
+          else
+            echo "Not a scheduled run with SEND_ENABLED=true: saving a checked draft in Buttondown, sending nothing."
+            ARGS=(--mode draft)
+          fi
+          uv run python -m ota_watch.newsletter "${ARGS[@]}"
       - name: Update the Hugging Face dataset
+        if: ${{ !inputs.example }}
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
           HF_HUB_DISABLE_PROGRESS_BARS: "1"
@@ -82,6 +120,7 @@ jobs:
       # docs/tables.toml, build one SQLite file and attach it to the GitHub release `latest-data`. The release
       # is deleted and recreated whenever the Hugging Face commit changes, so it always holds one file.
       - name: SQLite file on the latest-data release
+        if: ${{ !inputs.example }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -97,12 +136,17 @@ jobs:
           gh release delete latest-data --cleanup-tag --yes 2>/dev/null || true
           gh release create latest-data ota-watch.sqlite --title "Latest data (SQLite)" --notes "SQLite copy of https://huggingface.co/datasets/abigailhaddad/ota-watch at commit $sha, built $(date -u +%Y-%m-%d) by the daily OTA Watch workflow. One table, ot_documents; columns are described in docs/data_dictionary.md. ${built#wrote }"
 
+      - name: Fail the run if the email step failed or held a send
+        if: ${{ steps.newsletter.outcome == 'failure' }}
+        run: echo "The email was not built, not saved, or held as a draft; see the email step's log." && exit 1
+
 
   # A separate job so it also runs when the weekly job hits its 90-minute timeout (that run ends
   # "cancelled", which a failure() step inside the job never sees -- the failure seen on 11-04 and 11-13).
+  # Not for an example run, so a test dispatch never opens an issue.
   notify:
     needs: weekly
-    if: ${{ always() && (needs.weekly.result == 'failure' || needs.weekly.result == 'cancelled') }}
+    if: ${{ always() && (needs.weekly.result == 'failure' || needs.weekly.result == 'cancelled') && !(github.event_name == 'workflow_dispatch' && inputs.example) }}
     runs-on: ubuntu-latest
     steps:
       - name: Open or comment on issue on failure

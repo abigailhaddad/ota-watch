@@ -11,7 +11,7 @@ Every federal Other Transaction (OT) record in FPDS, a weekly site that picks ou
 `.github/workflows/weekly.yml` runs daily (the schedule is at the top of the file). It reads new records from FPDS, builds the weekly issue on Mondays (the only step that calls Claude), commits the data to `main`, deploys the site to Cloudflare Pages and updates the Hugging Face dataset. `tests.yml` runs the tests on pull requests and pushes to `main`.
 
 ## Secrets and variables
-Repository secrets: `HF_TOKEN` (write access to the dataset), `ANTHROPIC_API_KEY` (Monday issue), `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (site deploy). Variables, both optional: `ANTHROPIC_WORKSPACE_ID` and `CLOUDFLARE_PROJECT` (default `ota-watch`). The weekly workflow's header comment lists the same names.
+Repository secrets: `HF_TOKEN` (write access to the dataset), `ANTHROPIC_API_KEY` (Monday issue), `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` (site deploy), `BUTTONDOWN_API_KEY` (the Monday email), and optionally `PREVIEW_TO` (test copy of an example draft). Variables, all optional: `ANTHROPIC_WORKSPACE_ID`, `CLOUDFLARE_PROJECT` (default `ota-watch`) and `SEND_ENABLED` (`true` makes the Monday run send the email; otherwise it saves a Buttondown draft). The weekly workflow's header comment lists the same names.
 
 ## If you take it over
 - Owner names are in `ota_watch/config.py`; each can be set with an environment variable (`OTA_GITHUB_REPO`, `OTA_HF_REPO`, `OTA_SITE_URL`). The README also links the current owner's site, dataset and issues page. To find everything: `grep -rn abigailhaddad --exclude-dir=.git .`
@@ -20,7 +20,7 @@ Repository secrets: `HF_TOKEN` (write access to the dataset), `ANTHROPIC_API_KEY
 - The weekly issue needs an earlier issue to measure from. For the very first one, see the docstring at the top of `ota_watch/digest.py`.
 
 ## When it breaks
-- Failed runs show in the Actions tab. The workflow doesn't open issues or send alerts, so turn on GitHub notifications for the repo.
+- Failed runs show in the Actions tab, and the workflow's notify job opens an issue (or comments on the open one) for a failed or cancelled run.
 - Rerun by hand from the Actions tab (Run workflow). Tick "Build this week's issue" to build one on a day that isn't Monday.
 - A failed step doesn't undo the data commit. Rerunning redoes the deploy and the publish.
 - The "Commit data" step pushes straight to `main`, so branch protection would stop it.
