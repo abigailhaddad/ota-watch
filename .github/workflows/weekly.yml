@@ -112,7 +112,7 @@ jobs:
         id: newsletter
         if: steps.email_day.outputs.go == 'true'
         continue-on-error: true
-        uses: abigailhaddad/topic-mail/.github/actions/send-mode@3d09370028740339283578e4c96206193b0f730a
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@7c65d3f1c9b25b140b2490a945640b1497d803ae
         with:
           run: uv run python -m ota_watch.newsletter
           example: ${{ inputs.example }}
@@ -159,7 +159,7 @@ jobs:
   notify:
     needs: weekly
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@3d09370028740339283578e4c96206193b0f730a
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@7c65d3f1c9b25b140b2490a945640b1497d803ae
     permissions:
       issues: write
     with:
