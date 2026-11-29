@@ -97,6 +97,9 @@ jobs:
         id: newsletter
         continue-on-error: true
         run: |
+          if [ "${{ inputs.example }}" != "true" ] && [ -z "$BUTTONDOWN_API_KEY" ] && [ "${{ vars.SEND_ENABLED }}" != "true" ]; then
+            echo "No BUTTONDOWN_API_KEY secret and SEND_ENABLED is not true: this topic's email is not set up yet; skipping it."; exit 0
+          fi
           if [ "${{ inputs.example }}" = "true" ]; then
             ARGS=(--example)
             if [ -n "$PREVIEW_TO" ]; then ARGS+=(--preview-to "$PREVIEW_TO"); else echo "PREVIEW_TO is not set: the example draft gets no test copy."; fi
