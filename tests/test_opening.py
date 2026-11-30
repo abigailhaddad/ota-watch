@@ -107,7 +107,7 @@ def test_write_keeps_a_passing_opening_and_the_page_leads_with_it():
     html = site.issue_content({**ISSUE, "opening": o})
     assert html.startswith('<p class="lede opening">One Nation Innovation received prototype agreements')
     # the counts paragraph now follows the picks
-    assert html.index("records: ") > html.index('class="pick"')
+    assert html.index("obligated across all records") > html.index('class="pick"')
 
 
 def test_failed_or_errored_opening_is_left_out():

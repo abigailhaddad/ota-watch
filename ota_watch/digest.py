@@ -142,9 +142,15 @@ _FIELD_CLAIMS = [
      lambda r: (r.get("agreement_type") or "").upper() == "PRODUCTION", "production"),
     (r"\bprototype\s+(?:ot|ots|other transaction|agreement|order|vehicle|idv)\b",
      lambda r: (r.get("agreement_type") or "").upper() == "PROTOTYPE", "prototype"),
-    # "an IDV", "OT IDV", "new IDV", "vehicle"; not a firm's name ("IDV USA Inc." in the 2026-10-22 issue)
-    (r"\b(?:an?|the|new|this|ot|other transaction)\s+(?:ot\s+)?idvs?\b|\bvehicles?\b",
+    # "an IDV", "OT IDV", "new IDV"; not a firm's name ("IDV USA Inc." in the 2026-10-22 issue)
+    (r"\b(?:an?|the|new|this|ot|other transaction)\s+(?:ot\s+)?idvs?\b",
      lambda r: "IDV" in (r.get("action_type") or "").upper(), "IDV"),
+    # "vehicle": an IDV, or a record whose own description says "vehicle". 2026-11-30: the week's largest record
+    # (US SIIE LLC, $750.0M, 43% of the 2026-11-23 week) was picked and then dropped by this rule for "on an OT
+    # vehicle", though its description says "WHILE AN OTHER TRANSACTION VEHICLE WAS USED".
+    (r"\bvehicles?\b",
+     lambda r: "IDV" in (r.get("action_type") or "").upper()
+     or bool(re.search(r"\bvehicles?\b", r.get("description") or "", re.I)), "vehicle"),
     (r"\bletter contract|\bdefinitiz", lambda r: "LETTER" in (r.get("mod_reason") or "").upper(), "letter contract"),
     (r"\bfunding[\s-]+only\b", lambda r: "FUNDING ONLY" in (r.get("mod_reason") or "").upper(), "funding-only"),
 ]

@@ -150,10 +150,36 @@ def pick_html(n: int, p: dict, date: str | None = None) -> str:
     return "\n".join(out)
 
 
+# A statutory or regulatory citation, with its lead-in ("PURSUANT TO 10 UNITED STATES CODE 4817(F)",
+# "under 10 U.S.C. 4022(a)(1)", "FAR 6.302-1"), so a cut description does not stop in the middle of one.
+_CITATION = re.compile(
+    r"(?:\b(?:PURSUANT TO|UNDER|IAW|IN ACCORDANCE WITH|AUTHORIZED BY)\s+)?"
+    r"(?:\b\d+\s+(?:U\.?\s?S\.?\s?C\.?|UNITED STATES CODE|C\.?F\.?R\.?)\s*(?:SEC(?:TION|\.)?\s*|§+\s*)?"
+    r"|\b(?:FAR|DFARS)\s+(?:PART\s+)?|\bSECTION\s+)\d+[\w.\-]*(?:\s?\([0-9A-Za-z]{1,4}\))*", re.I)
+CITATION_ROOM = 80   # how far past the cut a citation may run to finish
+
+
+def cut_description(desc: str, n: int) -> str:
+    """``desc`` cut to about ``n`` characters at a word boundary, ending in an ellipsis (2026-11-30; it was cut
+    mid-word: "... ISSUED PURSU..."). A citation that starts before the cut runs to its end, up to CITATION_ROOM
+    more characters."""
+    if len(desc) <= n:
+        return desc
+    end = n - 1
+    for m in _CITATION.finditer(desc):
+        if m.start() < end < m.end() or end <= m.start() < end + 1:
+            if m.end() <= n + CITATION_ROOM:
+                end = m.end()
+            break
+    if end >= len(desc):
+        return desc
+    if desc[end:end + 1] not in (" ", ""):          # mid-word: back up to the last space
+        end = desc.rfind(" ", 0, end + 1) if desc.rfind(" ", 0, end + 1) > 0 else end
+    return desc[:end].rstrip(" ,;:-&") + "\u2026"
+
+
 def row_html(r: dict, desc_chars: int = 220) -> str:
-    desc = re.sub(r"\s+", " ", r.get("description") or "").strip()
-    if len(desc) > desc_chars:
-        desc = desc[:desc_chars - 3] + "..."
+    desc = cut_description(re.sub(r"\s+", " ", r.get("description") or "").strip(), desc_chars)
     return (f"<li>{facts_line(r)}<br>{record_ref(r)}"
             + (f'<br><span class="gist">{e(desc)}</span>' if desc else "") + "</li>")
 
