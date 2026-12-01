@@ -34,7 +34,7 @@ digest:
     - "quote" must be copied exactly from the description of record quote_index (which must be one of the pick's
       indices), 10 to 200 characters.
     - Do not state dollar amounts except a record's obligated amount or the sum of the pick's records' amounts.
-    - Round dollar figures this way: under $10M one decimal ("$4.7M", "$5M", not "$5.0M"); $10M to under $1B whole millions ("$136M" for $135,655,573, "$100M" not "$100.0M"); $1B and up billions with at most two decimals ("$1.53B", "$2.2B", "$1B" for $999,600,000).
+    - Round dollar figures this way: under $10M one decimal ("$4.7M", "$5M", not "$5.0M"); $10M to under $1B whole millions ("$136M" for $135,655,573, "$100M" not "$100.0M"); $1B and up billions with one decimal ("$1.5B" for $1,533,124,563, never "$1.53B"; "$2.2B", "$40B", "$1B" for $999,600,000).
     - headline: plain, specific, no hype, at most 120 characters. why: 1 to 3 sentences.
 
     Records:
@@ -67,7 +67,7 @@ opening:
       an acronym the record does not spell out, and do not rename offices or agencies.
     - Every number, date, dollar figure and name you write must appear in the records that sentence cites. Write
       dates as "July 16". Give a dollar figure only as a cited record's obligated amount or their sum.
-    - Round dollar figures this way: under $10M one decimal ("$4.7M", "$5M", not "$5.0M"); $10M to under $1B whole millions ("$136M" for $135,655,573, "$100M" not "$100.0M"); $1B and up billions with at most two decimals ("$1.53B", "$2.2B", "$1B" for $999,600,000).
+    - Round dollar figures this way: under $10M one decimal ("$4.7M", "$5M", not "$5.0M"); $10M to under $1B whole millions ("$136M" for $135,655,573, "$100M" not "$100.0M"); $1B and up billions with one decimal ("$1.5B" for $1,533,124,563, never "$1.53B"; "$2.2B", "$40B", "$1B" for $999,600,000).
     - If you count things ("two prototype agreements"), the count must equal the records you cite for it.
     - Do not use counting or comparing words: no "most", "many", "several", "a number of", "largest", no totals.
     - Say "not competed", "new", "production", "prototype" or "vehicle" only when the cited record's fields say so.
@@ -103,7 +103,7 @@ subject:
     - No date, month or year. No emoji. No hype words ("shocking", "massive", "huge", "stunning"). No question marks or exclamation marks.
     - No counts: do not say how many agreements, records, awards, orders or firms ("Six agreements", "two vendors"). A dollar figure is fine.
     - Use only facts in the PICK below. Do not add anything from outside knowledge.
-    - Any dollar figure must be copied from the PICK (a record's obligated amount or the pick's total). Round it this way: under $10M one decimal ("$4.7M", "$5M", not "$5.0M"); $10M to under $1B whole millions ("$320,800,000" becomes "$321M"; "$100M", not "$100.0M"); $1B and up billions with at most two decimals ("$1.53B"). Never add, total or convert figures. Do not write a number the PICK does not state.
+    - Any dollar figure must be copied from the PICK (a record's obligated amount or the pick's total). Round it this way: under $10M one decimal ("$4.7M", "$5M", not "$5.0M"); $10M to under $1B whole millions ("$320,800,000" becomes "$321M"; "$100M", not "$100.0M"); $1B and up billions with one decimal ("$1,533,124,563" becomes "$1.5B", never "$1.53B"; "$40B", not "$40.0B"). Never add, total or convert figures. Do not write a number the PICK does not state.
     - Use names and abbreviations only as the PICK writes them (e.g. "SDA", "Army", "ATI"). Do not spell out an abbreviation the PICK does not spell out.
     - "obligated" is money obligated by one action, not a contract's total value; do not call it a contract value or say "worth".
     - Plain words, sentence case, no ending period.

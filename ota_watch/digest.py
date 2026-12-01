@@ -80,7 +80,7 @@ SCHEMA = {
 
 
 def money(x) -> str:
-    """$950,000, $4.7M, $136M, $1.53B (rounding.round_money_parts; under $1M exact to the dollar)."""
+    """$950,000, $4.7M, $136M, $1.5B (rounding.round_money_parts; under $1M exact to the dollar)."""
     x = float(x or 0)
     if abs(x) >= 1e6:
         sign, num, unit = round_money_parts(x)

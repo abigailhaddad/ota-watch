@@ -11,7 +11,7 @@ SIIE = next(r for r in ISSUE["records"] if r["piid"] == "HQ0034269E124")
 def test_week_counts_put_the_money_with_the_group_it_was_obligated_on():
     html = site.issue_content(ISSUE)
     # $1,179,112,975.70 is all 67 new records; 11 of them were not competed
-    assert "67 new agreements, orders or vehicles, $1.18B obligated on them; 11 of the 67 not competed." in html
+    assert "67 new agreements, orders or vehicles, $1.2B obligated on them; 11 of the 67 not competed." in html
     assert "not competed; $" not in html and "obligated on them)" not in html
 
 

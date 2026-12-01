@@ -1,8 +1,9 @@
 """Dollar rounding for the newsletter and site (Federal Data Stories rule, 2026-11-30).
 
 |x| under $9.95M: millions with one decimal, ".0" dropped ($4.7M, $5M, $9.9M). From there to under $999.5M: whole
-millions ($10M, $136M from $135.6M, $999M). From $999.5M: billions with at most two decimals, trailing zeros dropped
-($1B, $1.01B from $1.005B, $1.53B). Half-up on the decimal value, not float round() (1.005 would become 1.0).
+millions ($10M, $136M from $135.6M, $999M). From $999.5M: billions with one decimal, ".0" dropped (2026-12-01)
+($1B, $1.1B from $1.05B, $1.5B from $1.53B, $264.8B, $40B). Half-up on the decimal value, not float round() (1.05
+would become 1.0).
 Under $1M is not covered: callers keep their own format. Copied per repo (no cross-repo import).
 """
 from __future__ import annotations
@@ -30,7 +31,7 @@ def round_money_parts(x: float) -> tuple[str, str, str]:
     m0 = _q(a / Decimal(10**6), 0)
     if m0 < 1000:
         return sign, _s(m0), "M"
-    return sign, _s(_q(a / Decimal(10**9), 2)), "B"
+    return sign, _s(_q(a / Decimal(10**9), 1)), "B"
 
 
 _FIG = re.compile(r"\$\s?([\d,]+(?:\.\d+)?)\s*(billion|million|[BM])\b", re.I)
@@ -38,7 +39,7 @@ _FIG = re.compile(r"\$\s?([\d,]+(?:\.\d+)?)\s*(billion|million|[BM])\b", re.I)
 
 def misrounded(text: str) -> list[str]:
     """$ figures in millions or billions whose shape breaks the rule, whatever amount they stand for: "$100.0M",
-    "$315.7 million", "$5.0M", "$0.5B", "$1.50B", "$1,200M". (Only quotes from documents may carry these.)"""
+    "$315.7 million", "$5.0M", "$0.5B", "$1.50B", "$1.53B", "$1,200M". (Only quotes from documents may carry these.)"""
     out = []
     for m in _FIG.finditer(text or ""):
         num, unit = m.group(1).replace(",", ""), m.group(2).lower()[0]
