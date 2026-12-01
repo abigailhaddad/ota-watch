@@ -6,7 +6,7 @@ the records it rests on) and returns up to three subjects, longest first, withou
 code takes the first that passes ``check``:
 
 * at most MAX_CHARS characters with the prefix;
-* every dollar figure is one of the pick's records' obligations or their sum, within rounding (as check_pick),
+* every dollar figure is one of the pick's records' obligations or their sum, in full or rounded as rounding.py says (as check_pick),
   and the headline's own figure when the headline has one;
 * every other number is in the pick's text or records;
 * every capitalized name or acronym after the first word is in the pick's text or records;
@@ -26,7 +26,7 @@ import json
 import os
 import re
 
-from .digest import _f, claim_problem, dollar_figures, money, norm
+from .digest import _f, money_for_model, claim_problem, dollar_figures, fits, money, norm, pick_amounts, reround
 from .settings import CONFIG
 
 _CFG = CONFIG["subject"]   # config/ota-watch.yaml
@@ -70,12 +70,12 @@ def card(pick: dict) -> str:
     lines = [f"Headline: {pick['headline']}", f"Why: {pick['why']}"]
     recs = pick.get("records") or []
     if len(recs) > 1:
-        lines.append(f"Total obligated on these records: {money(pick.get('obligated_total'))}")
+        lines.append(f"Total obligated on these records: {money_for_model(pick.get('obligated_total'))}")
     for r in recs[:10]:
         desc = re.sub(r"\s+", " ", r.get("description") or "")[:300]
         lines.append(f"Record {r.get('piid')} mod {r.get('mod') or '0'}: {r.get('contracting_agency')} / "
                      f"{r.get('contracting_office')}; funded by {r.get('funding_agency')}; vendor {r.get('vendor')}; "
-                     f"{r.get('competed')}; {r.get('agreement_type')}; obligated {money(r.get('obligated'))}; "
+                     f"{r.get('competed')}; {r.get('agreement_type')}; obligated {money_for_model(r.get('obligated'))}; "
                      f"description: {desc}")
     return "\n".join(lines)
 
@@ -133,12 +133,15 @@ def check(text: str, pick: dict, week: list[dict] | None = None) -> list[str]:
     allowed = [abs(_f(r.get("obligated"))) for r in recs] + [abs(sum(_f(r.get("obligated")) for r in recs))]
     # 2026-12-01: when the headline has a dollar figure, the subject keeps the headline's: on the 2026-10-22 pick
     # (six agreements, $320.8M) an option named one firm's $75.1M, true but not the top item.
-    in_headline = [v for v, _ in dollar_figures(pick.get("headline") or "")]
-    for val, tol in dollar_figures(text):
-        if not any(abs(val - a) <= tol for a in allowed):
-            out.append(f"dollar figure {val:,.0f} is not a record's obligation or their sum")
-        elif in_headline and not any(abs(val - a) <= tol for a in in_headline):
-            out.append(f"dollar figure {val:,.0f} is not the headline's")
+    # the amounts the headline's figures stand for (a figure fits an amount: digest.fits)
+    head = dollar_figures(reround(pick.get("headline") or "", allowed))
+    in_headline = [a for a in allowed if any(fits(h, a) for h in head)]
+    for fig in dollar_figures(text):
+        mine = [a for a in allowed if fits(fig, a)]
+        if not mine:
+            out.append(f"dollar figure {fig.val:,.0f} is not a record's obligation or their sum, rounded as the rule says")
+        elif head and not set(mine) & set(in_headline):
+            out.append(f"dollar figure {fig.val:,.0f} is not the headline's")
     src = source_text(pick)
     src_numbers = set(re.findall(r"\d+(?:\.\d+)?", src.replace(",", "")))
     rest = re.sub(r"\$\s?-?[\d,]+(?:\.\d+)?\s*(?:billion|million|thousand|[BMK])?\b", " ", text, flags=re.I)
@@ -186,7 +189,7 @@ def shorten(s: str, n: int) -> str:
 
 def fallback(pick: dict) -> str | None:
     """The top headline shortened to fit, or None (the topic name alone) when it has a date or a count."""
-    s = shorten(pick["headline"], room())
+    s = shorten(reround(pick["headline"], pick_amounts(pick)), room())
     return None if rule_problems(s) else s
 
 
@@ -240,7 +243,8 @@ def for_issue(issue: dict) -> str:
     if not picks:
         return full(T["index_no_picks"])
     stored = issue.get("subject") or {}
-    text = stored.get("text")
+    # a subject saved before the 2026-11-30 rounding rule ("$100.0M") is shown rounded ("$100M"), then checked
+    text = reround(stored.get("text") or "", pick_amounts(picks[0]))
     if text and stored.get("source") == "model" and not check(text, picks[0], issue.get("records")):
         return full(text)
     return full(fallback(picks[0]))

@@ -26,7 +26,7 @@ from pathlib import Path
 from topic_mail import HELD_EXIT, footer, send
 
 from .config import PROJECT_URL, SITE_URL
-from .digest import ISSUES, same_week
+from .digest import ISSUES, same_week, shown
 from .site import GROUP_LIST_MAX, T, TITLE, source_url
 from .subject import for_issue as subject_for
 
@@ -60,12 +60,12 @@ def body(issue: dict) -> str:
     picks = issue["picks"]
     if picks:
         top = picks[0]
-        out += [f"## {T['email_top_heading']}", "", f"{ids(top, all_url)} · {md(top['headline'])}", "", md(top["why"]), ""]
+        out += [f"## {T['email_top_heading']}", "", f"{ids(top, all_url)} · {md(shown(top, 'headline'))}", "", md(shown(top, "why")), ""]
     else:
         out += [T["no_picks"], ""]
     if picks[1:]:
         out += [f"## {T['email_more_heading']}", ""]
-        out += [f"- {ids(p, all_url)} · {md(p['headline'])}" for p in picks[1:]]
+        out += [f"- {ids(p, all_url)} · {md(shown(p, 'headline'))}" for p in picks[1:]]
         out.append("")
     out += [T["email_everything"].format(url=url, all_url=all_url), ""]
     # the last line: topic_mail's footer, linking this site's about page; "Written with Claude." only with picks

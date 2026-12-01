@@ -19,6 +19,7 @@ def test_a_vehicle_claim_passes_when_the_record_itself_says_vehicle():
     rows = [SIIE]
     dropped = next(d for d in ISSUE["dropped"] if "US SIIE" in d["headline"])
     pick = {k: dropped[k] for k in ("headline", "why", "quote", "quote_index")} | {"indices": [0], "quote_index": 0}
+    pick["why"] = digest.reround(pick["why"], [abs(SIIE["obligated"])])   # saved "$750.0M", before the rounding rule
     assert digest.check_pick(pick, rows) is None
     # still caught when neither the action type nor the description says so
     plain = {**SIIE, "description": "EQUITY INVESTMENT AGREEMENT."}

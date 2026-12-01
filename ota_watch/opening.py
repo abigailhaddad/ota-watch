@@ -16,7 +16,7 @@ sentence is refused, and with it the whole opening, unless:
 * every number, and every capitalised word (vendors, offices, programs, places), appears in the records it cites
   or the issue's dates, apart from a short list of ordinary words;
 * every date ("July 16") is a signed date of a record it cites;
-* every dollar figure is one of its records' obligations or their sum (digest.dollar_figures, same tolerance);
+* every dollar figure is one of its records' obligations or their sum (digest.fits: in full, or rounded as rounding.py says);
 * a count of things ("seven orders", "two agreements") equals the number of records, or of vendors, it cites;
 * digest.claim_problem finds nothing its records contradict ("not competed", "new", "production", "IDV",
   "largest", ...);
@@ -58,7 +58,7 @@ def record_fact(rid: str, r: dict, picked: bool) -> dict:
          "signed": r.get("signed"), "contracting_agency": r.get("contracting_agency"),
          "contracting_office": r.get("contracting_office"), "funding_agency": r.get("funding_agency"),
          "vendor": r.get("vendor"), "competed": r.get("competed"), "agreement_type": r.get("agreement_type"),
-         "mod_reason": r.get("mod_reason"), "obligated": digest.money(r.get("obligated")),
+         "mod_reason": r.get("mod_reason"), "obligated": digest.money_for_model(r.get("obligated")),
          "description": desc if len(desc) <= DESC_CHARS else desc[:DESC_CHARS].rsplit(" ", 1)[0] + " ..."}
     if picked:
         f["picked_out_below"] = True
@@ -206,9 +206,10 @@ def sentence_problems(s: dict, f: dict, index: dict, recs: list[dict]) -> list[s
     if extra := numbers(digest._MONEY.sub(" ", text)) - numbers(ctx):
         out.append(f"{label}: numbers not in its cited records: {sorted(extra)}")
     allowed = [abs(digest._f(r.get("obligated"))) for r in rows] + [abs(sum(digest._f(r.get("obligated")) for r in rows))]
-    for val, tol in digest.dollar_figures(text):
-        if not any(abs(val - a) <= tol for a in allowed):
-            out.append(f"{label}: dollar figure {val:,.0f} is not a cited record's obligation or their sum")
+    for fig in digest.dollar_figures(text):
+        if not any(digest.fits(fig, a) for a in allowed):
+            out.append(f"{label}: dollar figure {fig.val:,.0f} is not a cited record's obligation or their sum, "
+                       "rounded as the rule says")
     signed = {r.get("signed") for r in rows if r.get("signed")}
     written = {" ".join(x.split()).replace(" ,", ",").lower() for x in re.findall(r"\b(?:" + "|".join(MONTHS) + r")\s+\d{1,2}(?:,\s*\d{4})?", ctx)}
     for m in re.finditer(r"\b(" + "|".join(MONTHS) + r")\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(\d{4}))?\b", text):
@@ -266,8 +267,15 @@ def write(issue: dict, client=None) -> dict:
 
 
 def kept_text(issue: dict) -> str | None:
+    """The kept opening, its dollar figures rounded by the 2026-11-30 rule against the records it cites (an opening
+    saved before the rule says "$45.4M"; shown as "$45M")."""
     o = issue.get("opening") or {}
-    return o.get("text") if o.get("status") == "kept" and o.get("text") else None
+    if not (o.get("status") == "kept" and o.get("text")):
+        return None
+    cited = {(s.get("piid"), s.get("mod")) for s in o.get("sources") or []}
+    amounts = [abs(digest._f(r.get("obligated"))) for r in issue.get("records") or []
+               if (r.get("piid"), r.get("mod") or "0") in cited]
+    return digest.reround(o["text"], amounts + [sum(amounts)])
 
 
 def main(argv=None, client=None) -> int:

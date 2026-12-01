@@ -20,7 +20,8 @@ What code does, and checks:
 * a pick is dropped (and listed under `dropped` in the issue file) if its
   quote is not in the quoted record's description (compared ignoring case
   and whitespace), or if a dollar figure in its headline or explanation is
-  not one of its records' obligations or their sum (within rounding);
+  not one of its records' obligations or their sum, written out in full or
+  rounded as rounding.py says ($316M for $315.7M, never $315.7M);
 * dollars are obligations on each action, never FPDS's "total" fields.
 
 A second call writes the short opening on what the week's new agreements are for (opening.py), checked
@@ -46,8 +47,10 @@ import os
 import re
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 from . import collect
+from .rounding import round_money_parts
 from .settings import CONFIG
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -77,14 +80,19 @@ SCHEMA = {
 
 
 def money(x) -> str:
+    """$950,000, $4.7M, $136M, $1.53B (rounding.round_money_parts; under $1M exact to the dollar)."""
     x = float(x or 0)
-    sign = "-" if x < 0 else ""
-    x = abs(x)
-    if x >= 1e9:
-        return f"{sign}${x / 1e9:.2f}B"
-    if x >= 1e6:
-        return f"{sign}${x / 1e6:.1f}M"
-    return f"{sign}${x:,.0f}"
+    if abs(x) >= 1e6:
+        sign, num, unit = round_money_parts(x)
+        return f"{sign}${num}{unit}"
+    return f"{'-' if x < 0 else ''}${abs(x):,.0f}"
+
+
+def money_for_model(x) -> str:
+    """What the model reads: the rounded figure, and from $1M the exact one too, so it can total records itself
+    and round the total ("$10M ($10,400,000)"; three of those total $31M, not 3 x $10M)."""
+    x = float(x or 0)
+    return f"{money(x)} ({'-' if x < 0 else ''}${abs(x):,.0f})" if abs(x) >= 1e6 else money(x)
 
 
 def _f(v) -> float:
@@ -103,7 +111,7 @@ def record_line(i: int, r: dict) -> str:
     return (f"[{i}] {r['piid']} mod {r.get('mod') or '0'} | {r.get('action_type')} | signed {r.get('signed')}"
             f" | {r.get('contracting_agency')} / {r.get('contracting_office')} | funded by {r.get('funding_agency')}"
             f" | vendor {r.get('vendor')} | {r.get('competed')} | {r.get('agreement_type')}"
-            f" | mod reason: {r.get('mod_reason') or '-'} | obligated {money(r.get('obligated'))}"
+            f" | mod reason: {r.get('mod_reason') or '-'} | obligated {money_for_model(r.get('obligated'))}"
             f" | description: {desc}")
 
 
@@ -115,18 +123,83 @@ _MONEY = re.compile(r"\$\s?(-?[\d,]+(?:\.\d+)?)\s*(billion|million|thousand|[BMK
 _MULT = {"b": 1e9, "billion": 1e9, "m": 1e6, "million": 1e6, "k": 1e3, "thousand": 1e3}
 
 
-def dollar_figures(text: str) -> list[tuple[float, float]]:
-    """[(value, tolerance)] for every $ figure: tolerance is half a unit of the
-    last digit shown, or 1% of the value, whichever is larger."""
+class Figure(NamedTuple):
+    val: float    # dollars, absolute
+    num: str      # the number as written, without commas or sign: "315.7"
+    unit: str     # "M", "B", "K" or "" (dollars written out)
+
+
+def dollar_figures(text: str) -> list[Figure]:
+    """Every $ figure in the text."""
     out = []
     for num, unit in _MONEY.findall(text or ""):
-        mult = _MULT.get((unit or "").lower(), 1.0)
-        val = abs(float(num.replace(",", ""))) * mult
-        decimals = len(num.split(".")[1]) if "." in num else 0
-        half_unit = 0.5 * mult / (10 ** decimals)
-        out.append((val, max(half_unit, 0.01 * val)))
+        u = (unit or "").lower()
+        mult = _MULT.get(u, 1.0)
+        n = num.replace(",", "").lstrip("-")
+        out.append(Figure(abs(float(n)) * mult, n, {"b": "B", "billion": "B", "m": "M", "million": "M",
+                                                     "k": "K", "thousand": "K"}.get(u, "")))
     return out
 
+
+def fits(fig: Figure, amount: float) -> bool:
+    """True when the written figure stands for this amount (2026-11-30 rule): written out in full to the dollar
+    ("$315,700,000"), or in millions/billions exactly as rounding.round_money_parts rounds it ("$316M" or
+    "$316 million" for $315.7M; "$315.7M" and "$300M" fail). Under $1M, as before: within half a unit of the last
+    digit shown or 1% of the value, whichever is larger."""
+    a = abs(amount)
+    if fig.val < 1e6:
+        mult = _MULT.get(fig.unit.lower(), 1.0)
+        decimals = len(fig.num.split(".")[1]) if "." in fig.num else 0
+        return abs(fig.val - a) <= max(0.5 * mult / (10 ** decimals), 0.01 * fig.val)
+    if fig.unit == "":
+        return abs(fig.val - a) <= 0.5
+    if fig.unit == "K" or a < 1e6:
+        return False
+    _, num, unit = round_money_parts(a)
+    return (fig.num, fig.unit) == (num, unit)
+
+
+
+def pick_amounts(p: dict) -> list[float]:
+    """The amounts a pick may state: each record's obligation and their sum (absolute values)."""
+    recs = p.get("records") or []
+    return [abs(_f(r.get("obligated"))) for r in recs] + [abs(sum(_f(r.get("obligated")) for r in recs))]
+
+
+def reround(text: str, amounts: list[float]) -> str:
+    """Model text saved before the 2026-11-30 rule ("$100.0M", "$135.6M"), with each $ figure in millions or
+    billions rewritten as rounding.round_money_parts rounds the amount it stands for ("$100M", "$136M"), in the
+    same unit style ("M" or " million"). A figure stands for an amount within the tolerance the check used before
+    the rule (half a unit of its last digit or 1% of the figure, whichever is larger: the model wrote "$135.6M" for
+    $135,655,572.80, now "$136M"); one that matches no amount, or amounts that round differently, is left as written. Text that already
+    follows the rule comes back unchanged."""
+    def sub(m: re.Match) -> str:
+        num, unit = m.group(1), (m.group(2) or "")
+        u = unit.lower()
+        if u not in ("m", "million", "b", "billion") or num.startswith("-"):
+            return m.group(0)
+        mult = _MULT[u]
+        n = num.replace(",", "")
+        val = float(n) * mult
+        if val < 1e6:
+            return m.group(0)
+        tol = max(0.5 * mult / 10 ** (len(n.split(".")[1]) if "." in n else 0), 0.01 * val)
+        new = {round_money_parts(a)[1:] for a in amounts if a >= 1e6 and abs(val - a) <= tol}
+        if len(new) != 1:
+            return m.group(0)
+        rnum, runit = new.pop()
+        word = len(u) > 1
+        space = m.group(0)[m.end(1) - m.start(0):m.start(2) - m.start(0)]
+        unit_out = ({"M": "million", "B": "billion"}[runit] if word else runit)
+        if unit[:1].isupper() and word:
+            unit_out = unit_out.capitalize()
+        return f"{m.group(0)[:m.start(1) - m.start(0)]}{rnum}{space}{unit_out}"
+    return _MONEY.sub(sub, text or "")
+
+
+def shown(p: dict, field: str) -> str:
+    """A saved pick's headline or why as the email and site show it: reround against the pick's amounts."""
+    return reround(p.get(field) or "", pick_amounts(p))
 
 # Claims about the records that the quote and dollar checks don't cover. A review of the four issues of
 # 2026-10-22 to 2026-11-09 (20 picks) found every such claim right except one rank claim: "These are the
@@ -203,9 +276,9 @@ def check_pick(p: dict, rows: list[dict]) -> str | None:
         return "quote not found in the record's description"
     amounts = [abs(_f(rows[i].get("obligated"))) for i in idx]
     allowed = amounts + [abs(sum(_f(rows[i].get("obligated")) for i in idx))]
-    for val, tol in dollar_figures(f"{p.get('headline')} {p.get('why')}"):
-        if not any(abs(val - a) <= tol for a in allowed):
-            return f"dollar figure {val:,.0f} is not a record's obligation or their sum"
+    for fig in dollar_figures(f"{p.get('headline')} {p.get('why')}"):
+        if not any(fits(fig, a) for a in allowed):
+            return f"dollar figure {fig.val:,.0f} is not a record's obligation or their sum, rounded as the rule says"
     return claim_problem(f"{p.get('headline')} {p.get('why')}", idx, rows)
 
 

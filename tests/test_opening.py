@@ -26,7 +26,7 @@ def good():
          "sources": [{"record": rid(WHALESHARK), "quote": "AUTONOMOUS LOW PROFILE VESSEL ALPV WHALESHARK"},
                      {"record": rid(LODESTAR), "quote": "JFRA CONTESTED LOGISTICS LODESTAR"}]},
         {"text": "NUWC DIV NEWPORT signed two Liberator prototype agreements with Advanced Technology International, for "
-                 "$31.2M and $11.9M.",
+                 "$31M and $12M.",
          "sources": [{"record": rid(LIB_A), "quote": "LIBERATOR PROTOTYPE PROJECT"},
                      {"record": rid(LIB_B), "quote": "LIBERATOR PROTOTYPE PROJECT"}]},
         {"text": "Chariot Defense received $7.6M on August 13 for a Portable Resilient Integrated Storage Module prototype.",

@@ -65,7 +65,7 @@ ROWS = [doc("A", obligated=85_500_000, desc="EQUITY INVESTMENT AGREEMENT.\nAN OT
 
 
 def pick(**kw):
-    p = {"indices": [0], "headline": "Equity investment of $85.5M", "why": "Not competed.",
+    p = {"indices": [0], "headline": "Equity investment of $86M", "why": "Not competed.",
          "quote_index": 0, "quote": "an other transaction vehicle was used"}
     p.update(kw)
     return p
@@ -79,7 +79,17 @@ def pick(**kw):
     (pick(indices=[9]), "bad indices"),
     (pick(headline="Equity investment of $90M"), "dollar figure"),
     (pick(indices=[1, 2], quote_index=1, quote="awarded to overland ai for funding",
-          headline="Army sends $22.6M through a consortium", why="Two orders: $12.46M and $10.1M."), None),
+          headline="Army sends $23M through a consortium", why="Two orders: $12M and $10M."), None),
+    # 2026-11-30 rounding rule: whole millions from $10M; written out in full is fine; other precisions are not
+    (pick(headline="Equity investment of $85,500,000"), None),
+    (pick(headline="Equity investment of $86 million"), None),
+    (pick(headline="Equity investment of $85.5M"), "rounded as the rule says"),
+    (pick(headline="Equity investment of $85M"), "rounded as the rule says"),
+    (pick(headline="Equity investment of $0.09B"), "rounded as the rule says"),
+    (pick(indices=[1, 2], quote_index=1, quote="awarded to overland ai for funding",
+          headline="Army sends $22.6M through a consortium"), "rounded as the rule says"),
+    (pick(indices=[1, 2], quote_index=1, quote="awarded to overland ai for funding",
+          headline="Army sends $12.46M through a consortium"), "rounded as the rule says"),
     (pick(indices=[1, 2], quote_index=1, quote="awarded to overland ai for funding",
           headline="Army sends $25M through a consortium"), "dollar figure"),
     (pick(indices=[3], quote_index=3, quote="husbandry of nonhuman primates",
@@ -94,7 +104,7 @@ def test_build_issue_drops_bad_picks_and_computes_numbers():
     picks = [pick(), pick(quote="made up words here"), pick(indices=[1, 2], quote_index=2,
              quote="awarded to forterra", headline="Consortium orders", why="Two orders through a consortium.")]
     i = digest.build_issue(ROWS, picks, {"model": "m"}, date="2026-10-26", window={"kind": "first_seen"})
-    assert [p["headline"] for p in i["picks"]] == ["Equity investment of $85.5M", "Consortium orders"]
+    assert [p["headline"] for p in i["picks"]] == ["Equity investment of $86M", "Consortium orders"]
     assert i["dropped"][0]["dropped_because"].startswith("quote not found")
     assert i["picks"][1]["obligated_total"] == round(12_457_553.78 + 10_106_478.67, 2)
     s = i["summary"]

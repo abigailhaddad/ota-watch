@@ -28,7 +28,7 @@ from pathlib import Path
 from topic_mail.text import TEXT as TOPIC_MAIL_TEXT
 
 from .config import DATASET_URL, HF_REPO_ID, ISSUE_URL, PROJECT_URL, SITE_URL
-from .digest import ISSUES, money
+from .digest import ISSUES, money, shown
 
 FPDS_URL = "https://www.fpds.gov/"
 from .opening import kept_text
@@ -131,9 +131,9 @@ GROUP_LIST_MAX = 3  # a pick with more records than this lists them on the every
 def pick_html(n: int, p: dict, date: str | None = None) -> str:
     recs = p["records"]
     group = T["group_count"].format(n=len(recs), money=e(money(p["obligated_total"])))
-    out = [f'<article class="pick"><h2><span class="rank">{n}.</span> {e(p["headline"])}</h2>',
+    out = [f'<article class="pick"><h2><span class="rank">{n}.</span> {e(shown(p, "headline"))}</h2>',
            f'<p class="facts">{shared_facts(recs)}</p>',
-           f'<p>{e(p["why"])}</p>',
+           f'<p>{e(shown(p, "why"))}</p>',
            f'<blockquote><p>“{e(p["quote"])}”</p><footer>{T["quote_source"].format(piid=e(p["quote_piid"]))}</footer></blockquote>']
     if len(recs) == 1:
         out.append(f'<p class="meta">{record_ref(recs[0])}</p>')
@@ -276,7 +276,7 @@ def issue_page(issue: dict, prev: str | None, nxt: str | None) -> str:
 def index_page(issues: list[dict]) -> str:
     rows = []
     for i in reversed(issues):
-        top = i["picks"][0]["headline"] if i["picks"] else T["index_no_picks"]
+        top = shown(i["picks"][0], "headline") if i["picks"] else T["index_no_picks"]
         count = T["index_count"].format(records=f'{i["summary"]["records"]:,}', picks=len(i["picks"]))
         rows.append(f'<li><span class="date">{e(date_label(i["date"]))}</span> '
                     f'<a href="issues/{e(i["date"])}.html">{e(top)}</a> '

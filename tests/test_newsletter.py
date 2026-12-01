@@ -9,6 +9,8 @@ import pytest
 from topic_mail import checks
 
 from ota_watch import newsletter as N
+from ota_watch.digest import shown
+from ota_watch.rounding import misrounded
 
 ROOT = Path(__file__).resolve().parent.parent
 ISSUE = ROOT / "data" / "issues" / "2026-11-23.json"
@@ -41,12 +43,14 @@ def test_house_rules(f):
     for p in issue["picks"]:
         assert p["quote"] not in b, "the FPDS quote stays on the web page"
     assert "## Top item" in lines
-    top = issue["picks"][0]["headline"]
+    top = shown(issue["picks"][0], "headline")
     assert b.count(N.md(top)) == 1, "the top item is not repeated below"
     lead = lines[0]
     assert len(re.findall(r"\d[\d,.]*", lead)) <= 1, "at most one number in the lead"
     assert not [x for x in lines if x.startswith("#") and re.search(r"\d", x)], "no counts in headings"
     subject = N.subject(issue)
+    # 2026-11-30: dollar figures rounded by the rule ($100M, never $100.0M), also in model text saved before it
+    assert not misrounded(b) and not misrounded(subject), (misrounded(b), subject)
     # 2026-12-01: no date, no count, the topic name first, at most 70 characters
     assert subject.startswith("OTA Watch") and len(subject) <= 70
     assert not re.search(r"week of|20\d\d|November|October", subject)
@@ -62,7 +66,7 @@ def test_rendered_email_from_a_committed_issue():
     b = N.body(json.loads(ISSUE.read_text()))
     assert b.startswith("479 Other Transaction records showed up in FPDS this week.")
     assert ("[W519TC2492004](https://www.fpds.gov/ezsearch/FEEDS/ATOM?FEEDNAME=PUBLIC&q=PIID%3A%22W519TC2492004%22)"
-            " · Army obligates $49.4M to County of Osceola") in b
+            " · Army obligates $49M to County of Osceola") in b   # saved "$49.4M", shown rounded (2026-11-30)
     assert "## Also picked out" in b and b.count("\n- [") == 2
 
 
