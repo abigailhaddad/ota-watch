@@ -8,7 +8,7 @@ import yaml
 WF = yaml.safe_load((Path(__file__).resolve().parent.parent / ".github" / "workflows" / "weekly.yml").read_text())
 STEPS = {s.get("name"): s for s in WF["jobs"]["weekly"]["steps"] if s.get("name")}
 TOPIC_MAIL = "abigailhaddad/topic-mail/.github/"
-PIN = "@7c65d3f1c9b25b140b2490a945640b1497d803ae"
+PIN = "@403906cd2f21644cdf8ec2ed8371ce395027fd9c"
 GATE = "Is today an email day?"
 EMAIL = "Email the week's issue (Mondays only)"
 FAIL = "Fail the run if the email step failed or held a send"
@@ -55,5 +55,17 @@ def test_notify_skips_example_runs_and_can_open_issues():
     assert n["uses"] == TOPIC_MAIL + "workflows/notify.yml" + PIN
     assert n["needs"] == "weekly" and n["if"] == "always()" and n["permissions"] == {"issues": "write"}
     assert n["with"] == {"result": "${{ needs.weekly.result }}", "title": "OTA Watch daily run failed",
-                         "example": "${{ inputs.example == true }}"}
+                         "example": "${{ inputs.example == true }}", "scheduled": "${{ inputs.scheduled == true }}"}
     assert WF["permissions"] == {"contents": "write"}
+
+
+def test_a_scheduled_dispatch_acts_as_the_scheduled_run():
+    # The newsletter-cron Worker (abigailhaddad/topic-mail cron-trigger/) starts the daily run with a dispatch,
+    # scheduled: true, because GitHub's schedule fired hours late or not at all. send-mode then gives it the scheduled
+    # run's arguments (send with SEND_ENABLED "true"), not a manual run's draft; the Monday gate is unchanged.
+    on = WF[True]
+    assert on["workflow_dispatch"]["inputs"]["scheduled"] == {
+        "description": "Act as the scheduled run (used by the newsletter-cron Worker)", "type": "boolean", "default": False}
+    assert STEPS[EMAIL]["with"]["scheduled"] == "${{ inputs.scheduled }}"
+    text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "weekly.yml").read_text()
+    assert "event_name" not in text and "github.event.schedule" not in text   # nothing else tells the two apart

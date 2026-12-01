@@ -20,7 +20,9 @@ name: OTA Watch
 # example: true skips everything else and saves an "[Example]" draft of the newest issue, with a test copy to
 # the PREVIEW_TO secret if set. A held send (the newest issue is not this week's) is saved as a draft and the
 # run fails at the end, after the Hugging Face and SQLite steps. The arguments come from topic-mail's send-mode
-# action; a failed run opens an issue through topic-mail's notify workflow.
+# action; a failed run opens an issue through topic-mail's notify workflow. The newsletter-cron Worker
+# (abigailhaddad/topic-mail cron-trigger/) starts the daily run on time with a dispatch, scheduled: true, which
+# sends on Mondays exactly as the scheduled run does (a plain manual run only drafts).
 #
 # Secrets: ANTHROPIC_API_KEY, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, HF_TOKEN, BUTTONDOWN_API_KEY
 # (the Federal Data Stories list), PREVIEW_TO (optional: test-copy address for example drafts).
@@ -36,6 +38,10 @@ on:
         default: false
       example:
         description: "Only an [Example] draft of the newest issue's email, plus a test copy to PREVIEW_TO; nothing else runs"
+        type: boolean
+        default: false
+      scheduled:
+        description: "Act as the scheduled run (used by the newsletter-cron Worker)"
         type: boolean
         default: false
 
@@ -112,11 +118,12 @@ jobs:
         id: newsletter
         if: steps.email_day.outputs.go == 'true'
         continue-on-error: true
-        uses: abigailhaddad/topic-mail/.github/actions/send-mode@7c65d3f1c9b25b140b2490a945640b1497d803ae
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@403906cd2f21644cdf8ec2ed8371ce395027fd9c
         with:
           run: uv run python -m ota_watch.newsletter
           example: ${{ inputs.example }}
           send-enabled: ${{ vars.SEND_ENABLED }}
+          scheduled: ${{ inputs.scheduled }}
           default-mode: draft
           example-args: --example
           preview-required: "false"
@@ -159,11 +166,12 @@ jobs:
   notify:
     needs: weekly
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@7c65d3f1c9b25b140b2490a945640b1497d803ae
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@403906cd2f21644cdf8ec2ed8371ce395027fd9c
     permissions:
       issues: write
     with:
       result: ${{ needs.weekly.result }}
+      scheduled: ${{ inputs.scheduled == true }}
       title: OTA Watch daily run failed
       example: ${{ inputs.example == true }}
       # no mode: this workflow has no mode input (notify's default "" is what inputs.mode would give)
