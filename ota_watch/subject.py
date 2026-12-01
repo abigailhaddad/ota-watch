@@ -27,6 +27,7 @@ import os
 import re
 
 from .digest import _f, money_for_model, claim_problem, dollar_figures, fits, money, norm, pick_amounts, reround
+from . import spend
 from .settings import CONFIG
 
 _CFG = CONFIG["subject"]   # config/ota-watch.yaml
@@ -205,9 +206,12 @@ def call_model(pick: dict, client=None) -> tuple[list[str], dict]:
         default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
         if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
     prompt = _CFG["prompt"].replace("<<MAX>>", str(room())).replace("<<PREFIX>>", prefix())
+    content = prompt + "\n" + card(pick)
+    spend.LEDGER.check(_CFG["model"], content, _CFG["max_tokens"], "subject")   # spend.CapReached: no call
     r = c.messages.create(model=_CFG["model"], max_tokens=_CFG["max_tokens"],
                           output_config={"effort": _CFG["effort"], "format": {"type": "json_schema", "schema": SCHEMA}},
-                          messages=[{"role": "user", "content": prompt + "\n" + card(pick)}])
+                          messages=[{"role": "user", "content": content}])
+    spend.LEDGER.add(_CFG["model"], r.usage, "subject")
     if r.stop_reason != "end_turn":
         raise RuntimeError(f"model stop_reason={r.stop_reason}")
     options = json.loads(next(b.text for b in r.content if b.type == "text"))["options"]
@@ -217,13 +221,16 @@ def call_model(pick: dict, client=None) -> tuple[list[str], dict]:
 
 def write(issue: dict, client=None) -> dict | None:
     """{"text", "source": model|fallback|name, "options", "turned_down", "problems", "usage"} for the issue's top
-    pick, or None with no picks. Never raises: a failed call falls back to the headline."""
+    pick, or None with no picks. A failed call falls back to the headline; only the spending limit (spend.CapReached)
+    raises."""
     if not issue.get("picks"):
         return None
     pick = issue["picks"][0]
     options, usage, problems = [], {}, []
     try:
         options, usage = call_model(pick, client)
+    except spend.CapReached:   # the limit stops the run (digest.main), not a fallback subject
+        raise
     except Exception as exc:   # the subject is a nicety: a failed call leaves the shortened headline
         problems.append(f"{type(exc).__name__}: {exc}"[:300])
     text, turned_down = choose(options, pick, issue.get("records"))

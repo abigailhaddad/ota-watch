@@ -29,6 +29,9 @@ sentence by sentence against the records it cites; it is left out if any check f
 (Haiku) writes the email subject for the top kept pick (subject.py), checked in code, with the top headline
 shortened at a word as the fallback.
 
+Spending limit (spend.py): if the three calls could pass, or do pass, spend.cap_usd_per_run in
+config/ota-watch.yaml, the run stops before the issue file is written and exits 4 (nothing saved or sent).
+
 One issue per calendar week (Monday-Sunday): refuses to build one if the
 newest issue is in the same week, so a rerun or a late cron does nothing.
 
@@ -49,7 +52,7 @@ import sys
 from pathlib import Path
 from typing import NamedTuple
 
-from . import collect
+from . import collect, spend
 from .rounding import round_money_parts
 from .settings import CONFIG
 
@@ -307,9 +310,11 @@ def call_model(rows: list[dict], client=None) -> tuple[list[dict], dict]:
         if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
     prompt = PROMPT.format(n=len(rows), lo=min(3, len(rows)), hi=MAX_PICKS,
                            records="\n".join(record_line(i, r) for i, r in enumerate(rows)))
+    spend.LEDGER.check(MODEL, prompt, 8000, "picks")   # spend.CapReached: no call
     r = c.messages.create(model=MODEL, max_tokens=8000,
                           output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
                           messages=[{"role": "user", "content": prompt}])
+    spend.LEDGER.add(MODEL, r.usage, "picks")
     if r.stop_reason != "end_turn":
         raise RuntimeError(f"model stop_reason={r.stop_reason}")
     picks = json.loads(next(b.text for b in r.content if b.type == "text"))["picks"]
@@ -373,6 +378,8 @@ def main(argv=None, client=None) -> int:
     p.add_argument("--signed-from")
     p.add_argument("--signed-to")
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--cap", type=float, help="this run's Claude spending limit in USD (default: spend.cap_usd_per_run "
+                                             "in config/ota-watch.yaml)")
     a = p.parse_args(argv)
     date = a.date or dt.datetime.now(dt.timezone.utc).date().isoformat()
     files = issue_files()
@@ -388,21 +395,29 @@ def main(argv=None, client=None) -> int:
     window = ({"kind": "signed", "signed_from": a.signed_from, "signed_to": a.signed_to, "first_seen_to": cutoff}
               if (a.signed_from or a.signed_to) else
               {"kind": "first_seen", "first_seen_after": after, "first_seen_to": cutoff})
-    picks, usage = call_model(rows, client) if rows else ([], {})
-    issue = build_issue(rows, picks, usage, date=date, window=window)
-    # The written opening: a second, smaller call, checked sentence by sentence in code (opening.py). It never
-    # raises; a failed check leaves the opening out of the page, and the reasons in the issue file.
-    from . import opening
-    issue["opening"] = opening.write(issue, client) if rows else None
-    # The email subject (subject.py): a third, cheap call for the top kept pick only, checked in code; it never
-    # raises, and falls back to the top headline shortened at a word.
-    from . import subject
-    issue["subject"] = subject.write(issue, client)
+    from . import opening, subject
+    spend.LEDGER = spend.Ledger(spend.CAP_USD if a.cap is None else a.cap)   # this run's spending, from zero
+    try:
+        picks, usage = call_model(rows, client) if rows else ([], {})
+        issue = build_issue(rows, picks, usage, date=date, window=window)
+        # The written opening: a second, smaller call, checked sentence by sentence in code (opening.py). A failed
+        # check leaves the opening out of the page, and the reasons in the issue file.
+        issue["opening"] = opening.write(issue, client) if rows else None
+        # The email subject (subject.py): a third, cheap call for the top kept pick only, checked in code; it falls
+        # back to the top headline shortened at a word.
+        issue["subject"] = subject.write(issue, client)
+    except spend.CapReached as exc:
+        # before the issue file is written: nothing saved, committed, deployed or emailed; the run fails
+        print(f"::error::SPEND CAP REACHED, nothing sent: {exc}. The limit is set well above real spend "
+              f"(config/ota-watch.yaml spend.cap_usd_per_run), so find out why the run cost that much before "
+              f"rerunning (--cap raises it for one run).", file=sys.stderr)
+        return spend.CAP_EXIT
+    issue["spend"] = spend.LEDGER.as_dict()
     print(json.dumps({k: issue[k] for k in ("date", "window", "summary")} | {
         "picks": [p["headline"] for p in issue["picks"]],
         "dropped": [(d["headline"], d["dropped_because"]) for d in issue["dropped"]], "usage": usage,
-        "opening": {k: (issue["opening"] or {}).get(k) for k in ("status", "text", "problems")},
-        "subject": issue["subject"]},
+        "opening": {k: (issue["opening"] or {}).get(k) for k in ("status", "text", "problems", "usage")},
+        "subject": issue["subject"], "spend": issue["spend"]},
         indent=1, ensure_ascii=False), file=sys.stderr)
     if not a.dry_run:
         ISSUES.mkdir(parents=True, exist_ok=True)

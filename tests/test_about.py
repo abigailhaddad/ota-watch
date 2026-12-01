@@ -20,8 +20,10 @@ def test_about_page_hard_codes_nothing_that_drifts():
     assert "claude-" not in main.lower()
     assert not re.search(r"\$\s?\d", text)
     assert not re.search(r"\d", text), "no numbers (counts, thresholds) on the about page"
+    for model in CONFIG["spend"]["prices"]:   # the spending limit's prices: not a model stage
+        assert model not in main
     for name, stage in CONFIG.items():
-        if name == "text":
+        if name in ("text", "spend"):
             continue
         assert str(stage["model"]) not in main
         for key in ("prompt", "voice"):

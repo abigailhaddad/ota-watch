@@ -69,6 +69,8 @@ jobs:
         if: ${{ !inputs.example }}
         run: uv run python -m ota_watch.collect
       - name: Build this week's issue (Mondays only; calls Claude)
+        # exit 4: the Claude spending limit was reached (ota_watch/spend.py): no issue file was written, this step
+        # fails, the steps below (commit, site, email) don't run, and the notify job opens an issue
         if: ${{ !inputs.example }}
         run: |
           if [ "${{ inputs.digest }}" != "true" ] && [ "$(date -u +%u)" != "1" ]; then

@@ -36,7 +36,7 @@ import re
 import sys
 from pathlib import Path
 
-from . import digest
+from . import digest, spend
 from .settings import CONFIG
 
 _CFG = CONFIG["opening"]   # config/ota-watch.yaml
@@ -120,9 +120,12 @@ def call_model(ftext: str, client=None) -> tuple[list[dict], dict]:
     c = client or anthropic.Anthropic(
         default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
         if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
+    prompt = PROMPT.format(facts=ftext, voice=VOICE)
+    spend.LEDGER.check(MODEL, prompt, 4000, "opening")   # spend.CapReached: no call
     r = c.messages.create(model=MODEL, max_tokens=4000,
                           output_config={"format": {"type": "json_schema", "schema": SCHEMA}},
-                          messages=[{"role": "user", "content": PROMPT.format(facts=ftext, voice=VOICE)}])
+                          messages=[{"role": "user", "content": prompt}])
+    spend.LEDGER.add(MODEL, r.usage, "opening")
     if r.stop_reason != "end_turn":
         raise RuntimeError(f"model stop_reason={r.stop_reason}")
     out = json.loads(next(b.text for b in r.content if b.type == "text"))["sentences"]
@@ -249,12 +252,15 @@ def problems(sentences: list[dict], f: dict, index: dict, recs: list[dict]) -> l
 
 
 def write(issue: dict, client=None) -> dict:
-    """{"status": kept|dropped|error|skipped, "text", "sources", "problems", "usage"}. Never raises."""
+    """{"status": kept|dropped|error|skipped, "text", "sources", "problems", "usage"}. Only the spending limit
+    (spend.CapReached) raises."""
     f, index = facts(issue)
     if not index:
         return {"status": "skipped", "text": None, "sources": [], "problems": ["no records"], "usage": {}}
     try:
         sentences, usage = call_model(facts_text(f), client)
+    except spend.CapReached:   # the limit stops the run (digest.main): never an issue without its opening
+        raise
     except Exception as exc:  # noqa: BLE001 - any failure means no opening
         return {"status": "error", "text": None, "sources": [], "problems": [f"{type(exc).__name__}: {exc}"[:300]], "usage": {}}
     recs = issue["records"]
