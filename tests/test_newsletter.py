@@ -85,11 +85,10 @@ def test_a_group_that_fits_says_nothing_more():
     assert " more record" not in N.ids(small, "https://x/all")
 
 
-def test_picks_past_the_cap_are_counted_in_the_email():
-    issue = json.loads(ISSUE.read_text())
-    assert "not shown here" not in N.body(issue)                   # no cut, no note
-    b = N.body({**issue, "picks_over_cap": 2, "max_picks": 5})
-    assert "The model picked 2 more picks that are not shown here (a limit of 5)." in b
+def test_picks_past_the_cap_are_not_mentioned():
+    # Abigail 2026-12-01: no note about how many picks the model made past the cap
+    b = N.body({**json.loads(ISSUE.read_text()), "picks_over_cap": 2, "max_picks": 5})
+    assert "not shown here" not in b and "The model picked" not in b
 
 
 def test_no_picks_has_no_top_item_and_no_claude_line():
