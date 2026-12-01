@@ -69,3 +69,8 @@ def test_a_scheduled_dispatch_acts_as_the_scheduled_run():
     assert STEPS[EMAIL]["with"]["scheduled"] == "${{ inputs.scheduled }}"
     text = (Path(__file__).resolve().parent.parent / ".github" / "workflows" / "weekly.yml").read_text()
     assert "event_name" not in text and "github.event.schedule" not in text   # nothing else tells the two apart
+
+
+def test_only_the_worker_starts_the_daily_run():
+    # GitHub's schedule ran hours late and only added a second, late run; the newsletter-cron Worker is the only clock.
+    assert set(WF[True]) == {"workflow_dispatch"}

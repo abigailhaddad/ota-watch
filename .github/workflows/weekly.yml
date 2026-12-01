@@ -9,7 +9,7 @@ name: OTA Watch
 # nothing about what's in it. Then deploy the site to the Cloudflare Pages project
 # named by the CLOUDFLARE_PROJECT variable (default ota-watch). One issue a week: the
 # digest refuses to build one if the newest is in the same Monday-Sunday week, so a
-# rerun or a late cron does nothing.
+# rerun or a late run does nothing.
 #
 # The Hugging Face dataset (OTA_HF_REPO, see ota_watch/config.py) is every OT document
 # FPDS has, with documents.csv laid over it; see ota_watch/hf.py.
@@ -21,15 +21,13 @@ name: OTA Watch
 # the PREVIEW_TO secret if set. A held send (the newest issue is not this week's) is saved as a draft and the
 # run fails at the end, after the Hugging Face and SQLite steps. The arguments come from topic-mail's send-mode
 # action; a failed run opens an issue through topic-mail's notify workflow. The newsletter-cron Worker
-# (abigailhaddad/topic-mail cron-trigger/) starts the daily run on time with a dispatch, scheduled: true, which
-# sends on Mondays exactly as the scheduled run does (a plain manual run only drafts).
+# (abigailhaddad/topic-mail cron-trigger/) starts the daily run at 7:00 am ET with a dispatch, scheduled: true,
+# which is the scheduled run and sends on Mondays (a plain manual run only drafts).
 #
 # Secrets: ANTHROPIC_API_KEY, CLOUDFLARE_API_TOKEN, CLOUDFLARE_ACCOUNT_ID, HF_TOKEN, BUTTONDOWN_API_KEY
 # (the Federal Data Stories list), PREVIEW_TO (optional: test-copy address for example drafts).
 # Variables (optional): ANTHROPIC_WORKSPACE_ID, CLOUDFLARE_PROJECT, SEND_ENABLED.
 on:
-  schedule:
-    - cron: "0 12 * * *"
   workflow_dispatch:
     inputs:
       digest:
