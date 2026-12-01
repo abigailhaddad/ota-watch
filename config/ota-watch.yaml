@@ -3,6 +3,7 @@
 #
 # digest:  the weekly picks (digest.py). OTA_MODEL in the environment overrides the model.
 # opening: the short opening paragraph (opening.py), same OTA_MODEL override.
+# subject: the email subject line (subject.py), not overridden by OTA_MODEL.
 #   max_new / max_mods: at most this many new records / modifications go into the facts;
 #   desc_chars: each record's description is cut to this many characters.
 digest:
@@ -80,6 +81,37 @@ opening:
     This week:
     {facts}
 
+# subject (2026-12-01): the email subject, written at issue build time AFTER the picks are checked (digest.py),
+# from the top pick's checked headline, explanation and record facts only, in the format of the WOAH! J&As
+# subject (federal-ja-documents, approved 2026-11-29): no date, the topic name, then the top item. The code puts
+# "<text.name>: " in front, takes the first option that fits subject.MAX_CHARS and passes subject.check, and
+# otherwise falls back to the top headline shortened at a word. <<MAX>> and <<PREFIX>> are filled in by the code.
+# Haiku cannot count characters, so it is asked for three options, longest to shortest.
+subject:
+  model: claude-haiku-5-5
+  # 400 (federal-ja's figure, which forces a tool call) ran out before the answer with structured output: the model
+  # thinks first. Low effort and room for the thinking.
+  effort: low
+  max_tokens: 4000
+  prompt: |-
+    You write the email subject line for "OTA Watch", a weekly email about federal Other Transaction (OT) agreements newly public in FPDS, the federal procurement database. The code puts "<<PREFIX>>" in front of what you write, so write ONLY the rest.
+
+    Rules:
+    - At most <<MAX>> characters, counting spaces. Shorter is fine.
+    - No date, month or year. No emoji. No hype words ("shocking", "massive", "huge", "stunning"). No question marks or exclamation marks.
+    - No counts: do not say how many agreements, records, awards, orders or firms ("Six agreements", "two vendors"). A dollar figure is fine.
+    - Use only facts in the PICK below. Do not add anything from outside knowledge.
+    - Any dollar figure must be copied from the PICK (a record's obligated amount or the pick's total). You may shorten one ("$320,800,000" may become "$320.8M"), but never add, total or convert figures. Do not write a number the PICK does not state.
+    - Use names and abbreviations only as the PICK writes them (e.g. "SDA", "Army", "ATI"). Do not spell out an abbreviation the PICK does not spell out.
+    - "obligated" is money obligated by one action, not a contract's total value; do not call it a contract value or say "worth".
+    - Plain words, sentence case, no ending period.
+
+    Format: say who (the agency or office) did what for whom, then the one fact that makes this pick remarkable (a dollar figure, an uncompeted award, an odd purpose). Pattern: '<Agency> <verb> <what>, <striking fact>'. Example shape: 'Office obligates $12.3M to Firm for X, not competed'.
+
+    Give THREE options, from longest to shortest, each a complete subject in this format. The first may be up to <<MAX>> characters; make the last clearly short (about 40 characters). Every option must keep the one most remarkable fact. The code uses the first option that fits and passes its checks.
+
+    PICK
+
 # text: every word a reader sees on the site and in the RSS feed (ota_watch/site.py). The name is also the
 # Buttondown topic tag. Values are HTML: {placeholders} are filled by the code (already escaped); text without
 # placeholders goes in as written. tests/test_copy.py fails if a value is also typed into the code or unused.
@@ -154,7 +186,9 @@ text:
   not_found: Not found
   # the email (ota_watch/newsletter.py): Markdown. The topic tag is name, above.
   # Its last line, and the site's how-this-is-made line, use the footer words in topic-mail's text.yaml.
-  email_subject: "{name}, week of {date}"
+  # the subject (subject.py): no date (2026-12-01, the owner: no "week of ..." in any subject). {top} is the checked
+  # short subject for the top pick, or its headline shortened at a word; with no picks, index_no_picks.
+  email_subject: "{name}: {top}"
   email_example: "[Example] "
   email_lead: >-
     {records} Other Transaction records showed up in FPDS this week. Defense records become public months after

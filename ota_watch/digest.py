@@ -24,7 +24,9 @@ What code does, and checks:
 * dollars are obligations on each action, never FPDS's "total" fields.
 
 A second call writes the short opening on what the week's new agreements are for (opening.py), checked
-sentence by sentence against the records it cites; it is left out if any check fails.
+sentence by sentence against the records it cites; it is left out if any check fails. A third, cheap one
+(Haiku) writes the email subject for the top kept pick (subject.py), checked in code, with the top headline
+shortened at a word as the fallback.
 
 One issue per calendar week (Monday-Sunday): refuses to build one if the
 newest issue is in the same week, so a rerun or a late cron does nothing.
@@ -157,6 +159,9 @@ _FIELD_CLAIMS = [
 _RANK = re.compile(r"\b(one of the\s+)?(?:largest|biggest)\b(?:\s+single)?(\s+new)?\s*(\w+)?", re.I)
 
 
+_NOT_PLURAL = frozenset({"this", "is", "was", "as", "its", "thus", "has"})
+
+
 def claim_problem(text: str, idx: list[int], rows: list[dict]) -> str | None:
     """A claim in the pick's text that its records, or the week's records, contradict; or None."""
     picked = [rows[i] for i in idx]
@@ -173,7 +178,10 @@ def claim_problem(text: str, idx: list[int], rows: list[dict]) -> str | None:
             if mine[0] < ranked[min(4, len(ranked) - 1)]:
                 return "says 'one of the largest' but it is not in the week's top 5"
         else:
-            plural = (m.group(3) or "").lower().endswith("s") and len(mine) > 1
+            # the word after "largest" is plural ("obligations"); 2026-12-01: not "this"/"is"/"was"/"as" ("largest
+            # this week" read as plural and asked every record of a two-record pick to be top-2)
+            word = (m.group(3) or "").lower()
+            plural = word.endswith("s") and word not in _NOT_PLURAL and len(mine) > 1
             need = mine if plural else mine[:1]          # "the largest obligations": every one is top-N
             top = ranked[:len(need)]
             if any(x < top[-1] for x in need):
@@ -310,10 +318,15 @@ def main(argv=None, client=None) -> int:
     # raises; a failed check leaves the opening out of the page, and the reasons in the issue file.
     from . import opening
     issue["opening"] = opening.write(issue, client) if rows else None
+    # The email subject (subject.py): a third, cheap call for the top kept pick only, checked in code; it never
+    # raises, and falls back to the top headline shortened at a word.
+    from . import subject
+    issue["subject"] = subject.write(issue, client)
     print(json.dumps({k: issue[k] for k in ("date", "window", "summary")} | {
         "picks": [p["headline"] for p in issue["picks"]],
         "dropped": [(d["headline"], d["dropped_because"]) for d in issue["dropped"]], "usage": usage,
-        "opening": {k: (issue["opening"] or {}).get(k) for k in ("status", "text", "problems")}},
+        "opening": {k: (issue["opening"] or {}).get(k) for k in ("status", "text", "problems")},
+        "subject": issue["subject"]},
         indent=1, ensure_ascii=False), file=sys.stderr)
     if not a.dry_run:
         ISSUES.mkdir(parents=True, exist_ok=True)

@@ -4,7 +4,8 @@
         [--example] [--preview-to me@x] [--print]
 
 The issue defaults to the newest file in data/issues/. The email is built from the issue file alone and reuses its
-checked text (the picks' headlines and explanations); it makes no model call. Every word of it is in text: in
+checked text (the picks' headlines and explanations, and the subject written at build time, subject.py); it makes
+no model call. Every word of it is in text: in
 config/ota-watch.yaml. topic_mail sends only to subscribers tagged with text.name, always saves and checks a draft
 first, and never sends the same edition (the issue date) twice, so a rerun is safe.
 
@@ -26,7 +27,8 @@ from topic_mail import HELD_EXIT, footer, send
 
 from .config import PROJECT_URL, SITE_URL
 from .digest import ISSUES, same_week
-from .site import GROUP_LIST_MAX, T, TITLE, date_label, source_url
+from .site import GROUP_LIST_MAX, T, TITLE, source_url
+from .subject import for_issue as subject_for
 
 TOPIC = TITLE   # the Buttondown tag: text.name in config/ota-watch.yaml, the same as the hub's site.yaml tag
 HELD = HELD_EXIT   # 3: exit code when a send was held and saved as a draft instead
@@ -46,8 +48,9 @@ def ids(p: dict, all_url: str) -> str:
 
 
 def subject(issue: dict) -> str:
-    # No headline: headlines can carry counts ("Six ... agreements"), and subjects carry none (house rule).
-    return T["email_subject"].format(name=TITLE, date=date_label(issue["date"]))
+    # 2026-12-01: "<name>: <short top item>", no date: the checked subject written at build time (subject.py),
+    # else the top headline shortened; never a count (house rule). No model call here.
+    return subject_for(issue)
 
 
 def body(issue: dict) -> str:

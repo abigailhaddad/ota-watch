@@ -247,6 +247,9 @@ WEEK = [doc("L3", obligated=280_112_426, mod="P00002", competed="COMPETED", agre
     # 2026-11-02 #1: two records ranked 1st and 4th called "the largest obligations"
     ("These are the largest obligations in this week's records.", [0, 3], "largest"),
     ("At $280.1M it is the largest single obligation this week.", [0], None),
+    # 2026-12-01: "largest this week" about a two-record pick is about its biggest record, not a plural
+    ("SDA obligates $280.1M to L3Harris, largest this week", [0, 3], None),
+    ("SDA obligates $64.1M to Sierra Space, largest this week", [3], "largest"),
     # 2026-11-02 #4: second-largest new award
     ("It is one of the largest new awards this week.", [4], None),
     ("A new competed OT IDV.", [4], None),

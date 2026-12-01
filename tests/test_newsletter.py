@@ -47,7 +47,10 @@ def test_house_rules(f):
     assert len(re.findall(r"\d[\d,.]*", lead)) <= 1, "at most one number in the lead"
     assert not [x for x in lines if x.startswith("#") and re.search(r"\d", x)], "no counts in headings"
     subject = N.subject(issue)
-    assert subject == f"OTA Watch, week of {N.date_label(issue['date'])}" and top not in subject
+    # 2026-12-01: no date, no count, the topic name first, at most 70 characters
+    assert subject.startswith("OTA Watch") and len(subject) <= 70
+    assert not re.search(r"week of|20\d\d|November|October", subject)
+    assert not re.search(r"\b(?:two|three|four|five|six|seven|eight|nine|ten)\b", subject, re.I)
     # links show record numbers or short phrases, never a whole headline
     for text in re.findall(r"\[([^\]]+)\]\(", b):
         assert len(text) <= 25 and text not in top, text
@@ -99,7 +102,7 @@ def test_send_of_an_old_issue_is_held_as_a_draft_and_fails(calls, capsys):
 def test_example_is_a_labelled_draft_with_its_own_edition(calls):
     assert N.main([str(ISSUE), "--example", "--preview-to", "me@example.com"], today=dt.date(2026, 12, 9)) == 0
     c = calls[0]
-    assert c["subject"].startswith("[Example] OTA Watch, week of") and c["mode"] == "draft"
+    assert c["subject"].startswith("[Example] OTA Watch: ") and c["mode"] == "draft"
     assert c["edition"] == "2026-11-23-example" and c["preview_to"] == ["me@example.com"]
 
 
