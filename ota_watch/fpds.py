@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import re
 import time
 import xml.etree.ElementTree as ET
 
@@ -137,17 +138,41 @@ def _get(params: dict, session=None) -> bytes:
     raise AssertionError("unreachable")
 
 
+class ShortFeed(RuntimeError):
+    """FPDS stopped returning entries before the last page its own feed names."""
+
+
+def last_start(root) -> int | None:
+    """The offset of the feed's last page, from its rel="last" link (None when the feed has one page)."""
+    for link in root.findall("a:link", NS):
+        if link.get("rel") == "last":
+            m = re.search(r"[?&]start=(\d+)", link.get("href") or "")
+            if m:
+                return int(m.group(1))
+    return None
+
+
 def fetch_window(start: dt.date, end: dt.date, session=None) -> list[dict]:
-    """Every OT document signed start..end (inclusive)."""
+    """Every OT document signed start..end (inclusive).
+
+    Paging stops at the first page with fewer than PAGE entries. FPDS's first page names its last page
+    (rel="last", start=N), so a window that ends before offset N got a short or empty page part way through
+    (a 200 with no entries, seen as a quiet stop) and raises ShortFeed instead of being kept as complete."""
     q = f'AWARD_TYPE:"OTHER TRANSACTION" SIGNED_DATE:[{start:%Y/%m/%d},{end:%Y/%m/%d}]'
-    out, offset = [], 0
+    out, offset, last = [], 0, None
     while True:
         root = ET.fromstring(_get({"FEEDNAME": "PUBLIC", "q": q, "start": offset}, session))
+        if offset == 0:
+            last = last_start(root)
         entries = root.findall("a:entry", NS)
         out += [parse_entry(e) for e in entries]
         if len(entries) < PAGE:
-            return out
+            break
         offset += PAGE
+    if last is not None and len(out) <= last:
+        raise ShortFeed(f"FPDS OT documents signed {start}..{end}: got {len(out)}, but the feed's last page "
+                        f"starts at {last} (so at least {last + 1}); stopping rather than keep a short answer")
+    return out
 
 
 def fetch_range(start: dt.date, end: dt.date, days: int = 7, session=None) -> list[dict]:

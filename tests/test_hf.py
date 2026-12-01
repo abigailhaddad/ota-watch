@@ -1,5 +1,7 @@
 import datetime as dt
 
+import pytest
+
 from ota_watch import fpds, hf
 
 
@@ -158,3 +160,30 @@ def test_publish_refuses_to_replace_history_with_an_empty_base(monkeypatch):
     hf.check_base([row("A")])
     monkeypatch.setenv("ALLOW_SHRINK", "1")
     hf.check_base([])
+
+
+def test_fetch_window_fails_when_a_page_comes_back_short(monkeypatch):
+    # source-complete (2026-12-01): FPDS's first page names its last page (start=30, so 31-40 documents). A
+    # page that comes back empty part way through used to end the window quietly with 10 documents.
+    pages = {
+        0: FEED.format(links='<link rel="last" href="https://x/ATOM?q=x&amp;start=30"/>', entries="<entry/>" * 10),
+        10: FEED.format(links="", entries=""),
+    }
+    monkeypatch.setattr(fpds, "_get", lambda params, session=None: pages[params["start"]].encode())
+    monkeypatch.setattr(fpds, "parse_entry", lambda e: {"key": "k"})
+    with pytest.raises(fpds.ShortFeed, match="got 10"):
+        fpds.fetch_window(dt.date(2020, 1, 1), dt.date(2020, 1, 7))
+
+
+def test_fetch_window_reads_to_the_last_page(monkeypatch):
+    pages = {0: FEED.format(links='<link rel="last" href="https://x/ATOM?q=x&amp;start=20"/>', entries="<entry/>" * 10),
+             10: FEED.format(links="", entries="<entry/>" * 10), 20: FEED.format(links="", entries="<entry/>" * 4)}
+    monkeypatch.setattr(fpds, "_get", lambda params, session=None: pages[params["start"]].encode())
+    monkeypatch.setattr(fpds, "parse_entry", lambda e: {"key": "k"})
+    assert len(fpds.fetch_window(dt.date(2020, 1, 1), dt.date(2020, 1, 7))) == 24
+
+
+def test_fetch_window_single_page_has_no_last_link(monkeypatch):
+    monkeypatch.setattr(fpds, "_get", lambda params, session=None: FEED.format(links="", entries="<entry/>" * 3).encode())
+    monkeypatch.setattr(fpds, "parse_entry", lambda e: {"key": "k"})
+    assert len(fpds.fetch_window(dt.date(2020, 1, 1), dt.date(2020, 1, 7))) == 3
