@@ -74,7 +74,22 @@ def test_a_large_group_links_the_rest_to_the_every_record_page():
     issue = json.loads((ROOT / "data" / "issues" / "2026-11-16.json").read_text())
     big = next(p for p in issue["picks"] if len(p["records"]) > N.GROUP_LIST_MAX)
     s = N.ids(big, "https://x/all")
-    assert s.count("](https://www.fpds.gov/") <= N.GROUP_LIST_MAX and s.endswith(" and [the rest](https://x/all)")
+    rest = len(big["records"]) - N.GROUP_LIST_MAX
+    assert rest == 4                                             # the Nov 16 MACH-XL group: 7 records, 3 listed
+    assert s.count("](https://www.fpds.gov/") <= N.GROUP_LIST_MAX and s.endswith(" and [4 more records](https://x/all)")
+
+
+def test_a_group_that_fits_says_nothing_more():
+    issue = json.loads((ROOT / "data" / "issues" / "2026-11-16.json").read_text())
+    small = next(p for p in issue["picks"] if len(p["records"]) <= N.GROUP_LIST_MAX)
+    assert " more record" not in N.ids(small, "https://x/all")
+
+
+def test_picks_past_the_cap_are_counted_in_the_email():
+    issue = json.loads(ISSUE.read_text())
+    assert "not shown here" not in N.body(issue)                   # no cut, no note
+    b = N.body({**issue, "picks_over_cap": 2, "max_picks": 5})
+    assert "The model picked 2 more picks that are not shown here (a limit of 5)." in b
 
 
 def test_no_picks_has_no_top_item_and_no_claude_line():

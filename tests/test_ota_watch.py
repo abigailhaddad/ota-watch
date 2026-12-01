@@ -112,6 +112,17 @@ def test_build_issue_drops_bad_picks_and_computes_numbers():
     assert [r["piid"] for r in i["records"]] == ["A", "B", "C", "D"]       # new first, then by size
 
 
+def test_build_issue_counts_checked_picks_past_the_cap(monkeypatch):
+    monkeypatch.setattr(digest, "MAX_PICKS", 1)
+    picks = [pick(), pick(quote="made up words here"), pick(indices=[1, 2], quote_index=2,
+             quote="awarded to forterra", headline="Consortium orders", why="Two orders through a consortium.")]
+    i = digest.build_issue(ROWS, picks, {"model": "m"}, date="2026-10-26", window={"kind": "first_seen"})
+    assert len(i["picks"]) == 1 and i["picks_over_cap"] == 1 and i["max_picks"] == 1
+    assert i["dropped"][-1]["dropped_because"] == "more than 1 picks"
+    monkeypatch.setattr(digest, "MAX_PICKS", 5)
+    assert digest.build_issue(ROWS, picks, {}, date="2026-10-26", window={})["picks_over_cap"] == 0
+
+
 def test_one_issue_a_week(tmp_path, monkeypatch):
     monkeypatch.setattr(digest, "ISSUES", tmp_path)
     (tmp_path / "2026-10-22.json").write_text(json.dumps({"date": "2026-10-22", "window": {"first_seen_to": "2026-10-22"}}))

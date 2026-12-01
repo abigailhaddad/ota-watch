@@ -44,7 +44,9 @@ def ids(p: dict, all_url: str) -> str:
     recs = p["records"]
     links = [f"[{md(r.get('piid'))}]({source_url(r)})" for r in recs[:GROUP_LIST_MAX]]
     out = ", ".join(dict.fromkeys(links))   # a pick can hold several records under one PIID
-    return out + (T["email_and_rest"].format(url=all_url) if len(recs) > GROUP_LIST_MAX else "")
+    rest = len(recs) - GROUP_LIST_MAX
+    return out + (T["email_and_rest"].format(n=rest, records="record" if rest == 1 else "records", url=all_url)
+                  if rest > 0 else "")
 
 
 def subject(issue: dict) -> str:
@@ -67,6 +69,10 @@ def body(issue: dict) -> str:
         out += [f"## {T['email_more_heading']}", ""]
         out += [f"- {ids(p, all_url)} · {md(shown(p, 'headline'))}" for p in picks[1:]]
         out.append("")
+    over = issue.get("picks_over_cap") or 0   # digest.build_issue; older issue files have no such field
+    if over:
+        out += [T["email_over_cap"].format(n=over, picks="pick" if over == 1 else "picks",
+                                           max=issue.get("max_picks") or len(picks)), ""]
     out += [T["email_everything"].format(url=url, all_url=all_url), ""]
     # the last line: topic_mail's footer, linking this site's about page; "Written with Claude." only with picks
     out.append(footer(f"{SITE_URL}/about", PROJECT_URL, claude=bool(picks)))

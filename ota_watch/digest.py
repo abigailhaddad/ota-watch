@@ -327,20 +327,23 @@ def fact(r: dict) -> dict:
 
 
 def build_issue(rows: list[dict], picks: list[dict], usage: dict, *, date: str, window: dict) -> dict:
-    kept, dropped = [], []
+    kept, dropped, over = [], [], 0
     for p in picks:
         why_not = check_pick(p, rows)
         if why_not:
             dropped.append({**p, "dropped_because": why_not})
             continue
+        if len(kept) == MAX_PICKS:   # a checked pick past the cap: counted so the email can say so (newsletter.body)
+            over += 1
+            dropped.append({**p, "dropped_because": f"more than {MAX_PICKS} picks"})
+            continue
         recs = [fact(rows[i]) for i in p["indices"]]
         kept.append({"headline": p["headline"].strip(), "why": p["why"].strip(), "quote": p["quote"].strip(),
                      "quote_piid": rows[p["quote_index"]]["piid"], "records": recs,
                      "obligated_total": round(sum(r["obligated"] for r in recs), 2)})
-        if len(kept) == MAX_PICKS:
-            break
     order = sorted(range(len(rows)), key=lambda i: (not is_new(rows[i]), -abs(_f(rows[i].get("obligated")))))
     return {"date": date, "window": window, "summary": summarize(rows), "picks": kept, "dropped": dropped,
+            "picks_over_cap": over, "max_picks": MAX_PICKS,
             "records": [fact(rows[i]) for i in order], "usage": usage,
             "built_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")}
 

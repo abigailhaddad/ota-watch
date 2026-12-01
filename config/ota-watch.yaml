@@ -197,5 +197,8 @@ text:
     they are signed.
   email_top_heading: Top item
   email_more_heading: Also picked out
-  email_and_rest: " and [the rest]({url})"
+  # 2026-12-01: a group longer than site.GROUP_LIST_MAX says how many records are not listed (was "and the rest")
+  email_and_rest: " and [{n} more {records}]({url})"
+  # said only when the model made more picks than digest.max_picks and the extra ones were not shown
+  email_over_cap: "The model picked {n} more {picks} that are not shown here (a limit of {max})."
   email_everything: "[The week's page]({url}) has the week's counts and the largest other new awards. [Every record]({all_url}), largest first."
