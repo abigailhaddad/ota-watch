@@ -163,11 +163,11 @@ def main(argv=None) -> None:
     today = dt.datetime.now(dt.timezone.utc).date()
     since = dt.date.fromisoformat(a.since) if a.since else today - dt.timedelta(days=LOOKBACK_DAYS)
     until = dt.date.fromisoformat(a.until) if a.until else today
-    docs = load()
+    docs = load(DOCS)
     fetched, expected = fetch_checked(since, until, docs)   # raises CountMismatch: the run fails, nothing is saved
     now = dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat()
     out = merge(docs, fetched, a.first_seen or now)
-    save(docs)
+    save(docs, DOCS)
     out.update(window=[since.isoformat(), until.isoformat()], stored=len(docs), fpds_count=expected)
     log_run({"finished_at": now, "since": since, "until": until, "fetched": out["fetched"], "expected": expected,
              "new": out["new"], "stored": len(docs)})
