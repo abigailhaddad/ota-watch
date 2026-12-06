@@ -426,8 +426,18 @@ def main(argv=None, client=None) -> int:
     window = ({"kind": "signed", "signed_from": a.signed_from, "signed_to": a.signed_to, "first_seen_to": cutoff}
               if (a.signed_from or a.signed_to) else
               {"kind": "first_seen", "first_seen_after": after, "first_seen_to": cutoff})
-    from topic_mail import LLMCheck, retry_waited
+    from topic_mail import HELD_EXIT, LLMCheck, quiet_exit, retry_waited
 
+    # A week built from days the collector didn't run (or whose FPDS read failed its count check) may be missing
+    # documents: hold before anything is built, saved or sent. A week with no new documents counts as quiet only
+    # when this finds nothing wrong (2026-12-05).
+    problems = collect.coverage_problems(after, cutoff) if after else []
+    if problems and not rows:
+        return quiet_exit(problems, "ota-watch")
+    if problems:
+        print("HELD: ota-watch: " + "; ".join(problems) + ". No issue written; the next run reads the same window.",
+              file=sys.stderr)
+        return HELD_EXIT
     from . import opening, subject
     llm = LLMCheck()   # a missing ANTHROPIC_API_KEY, or a failed opening or subject call, holds the email
     spend.LEDGER = spend.Ledger(spend.CAP_USD if a.cap is None else a.cap)   # this run's spending, from zero
