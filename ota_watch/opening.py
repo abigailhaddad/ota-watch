@@ -255,7 +255,7 @@ def problems(sentences: list[dict], f: dict, index: dict, recs: list[dict]) -> l
 def write(issue: dict, client=None, llm=None) -> dict:
     """{"status": kept|dropped|error|skipped, "text", "sources", "problems", "usage"}. Only the spending limit
     (spend.CapReached) raises. llm: the run's topic_mail.LLMCheck; a failed call is recorded there, which holds
-    the week's send (2026-12-06 rule). A dropped opening (the checks refused it) is not a failure."""
+    the week's send (2026-12-05 rule). A dropped opening (the checks refused it) is not a failure."""
     f, index = facts(issue)
     if not index:
         return {"status": "skipped", "text": None, "sources": [], "problems": ["no records"], "usage": {}}

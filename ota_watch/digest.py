@@ -29,9 +29,11 @@ sentence by sentence against the records it cites; it is left out if any check f
 (Haiku) writes the email subject for the top kept pick (subject.py), checked in code, with the top headline
 shortened at a word as the fallback.
 
-Failed calls (2026-12-06 rule): a failed picks call stops the run (no issue file). A failed opening or subject call
-still leaves its fallback on the page, but is recorded in the run's topic_mail.LLMCheck, saved in the issue file
-under "llm" with a missing ANTHROPIC_API_KEY, and newsletter.py holds that week's email (draft saved, exit 3).
+Failed calls (rule revised 2026-12-05): a failed picks call stops the run (no issue file). A failed opening or subject
+call (after retries) still leaves its fallback on the page, but is recorded in the run's topic_mail.LLMCheck, saved
+in the issue file under "llm" with a missing ANTHROPIC_API_KEY, and newsletter.py holds that week's email (draft
+saved, exit 3). An opening the checks reject is not a failure and does not hold. This pipeline reads no per-item
+upstream documents with a model, so it records no item failures or source_down.
 
 Spending limit (spend.py): if the three calls could pass, or do pass, spend.cap_usd_per_run in
 config/ota-watch.yaml, the run stops before the issue file is written and exits 4 (nothing saved or sent).

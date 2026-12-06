@@ -14,7 +14,7 @@ A send of an issue from an earlier week is held: it is saved as a draft, the rea
 code is 3 (topic_mail.HELD_EXIT) so the workflow run fails and its notify job opens an issue.
 
 A send is also held (topic_mail.HeldSend, the same exit code) when the issue's build had a model call fail or no
-ANTHROPIC_API_KEY (the 2026-12-06 rule): digest.py saves that under "llm" in the issue file, and ``llm_check``
+ANTHROPIC_API_KEY (the 2026-12-05 rule): digest.py saves that under "llm" in the issue file, and ``llm_check``
 reads it back. Issues built before then have no "llm"; for those an opening with status "error" or a subject with
 call problems counts. To send that week after all, delete the issue file and rebuild it (digest: true).
 
@@ -81,7 +81,11 @@ def body(issue: dict) -> str:
 
 
 def llm_check(issue: dict) -> LLMCheck:
-    """The issue build's model-call record as a topic_mail.LLMCheck for send(): any problem in it holds the send."""
+    """The issue build's model-call record as a topic_mail.LLMCheck for send(): any problem in it holds the send.
+    That is a missing key, a model call that failed after its retries, or anything the cap left unread. This
+    pipeline records no upstream item failures (an opening the checks reject is not a failure), but the record's
+    other fields are read back too so a future one is not lost: a source that was down holds; item failures hold
+    only past half the items (topic-mail 0.6.0)."""
     llm = LLMCheck(env=None)   # this step makes no call; the key that mattered was the build's
     rec = issue.get("llm")
     if rec is not None:
@@ -90,6 +94,16 @@ def llm_check(issue: dict) -> LLMCheck:
         for f in rec.get("failures") or []:
             what, _, why = str(f).partition(": ")
             llm.failed(what, why or None)
+        for c in rec.get("capped_items") or []:
+            what, _, why = str(c).partition(": ")
+            llm.capped(what, why or "spend cap")
+        for d in rec.get("sources_down") or []:
+            what, _, why = str(d).partition(": ")
+            llm.source_down(what, why or None)
+        llm.items(int(rec.get("items") or 0))
+        for f in rec.get("item_failures") or []:
+            what, _, why = str(f).partition(": ")
+            llm.item_failed(what, why or None)
         return llm
     # built before the issue file carried "llm": the opening's and the subject's own records of a failed call
     o = issue.get("opening") or {}

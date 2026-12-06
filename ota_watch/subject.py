@@ -18,7 +18,7 @@ code takes the first that passes ``check``:
 
 If none passes, or the call fails, the subject is the top headline shortened at a word (``fallback``); if that
 headline breaks the date or counts rule, the topic name alone. A failed call (not a turned-down option) is also
-recorded in the run's LLMCheck (digest.main), which holds the week's email (newsletter.py, 2026-12-06 rule). The result goes in the issue file under
+recorded in the run's LLMCheck (digest.main), which holds the week's email (newsletter.py, 2026-12-05 rule). The result goes in the issue file under
 "subject"; the email (newsletter.py) reads it there, checks it again, and makes no model call of its own.
 """
 from __future__ import annotations

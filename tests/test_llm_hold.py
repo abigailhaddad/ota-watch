@@ -1,4 +1,4 @@
-"""2026-12-06 rule: any model call that fails after its retries, or a missing ANTHROPIC_API_KEY, holds the week's
+"""2026-12-05 rule: any model call that fails after its retries, or a missing ANTHROPIC_API_KEY, holds the week's
 send. digest.py records the build's calls under "llm" in the issue file; newsletter.py turns that into a
 topic_mail.LLMCheck and send() saves a draft and raises HeldSend instead of sending (exit 3). No network: the
 draft save is faked inside topic_mail."""
@@ -139,3 +139,16 @@ def test_digest_records_a_missing_key(week, monkeypatch):
     assert digest.main(["--date", "2026-11-30"]) == 0
     issue = json.loads((week / "2026-11-30.json").read_text())
     assert issue["llm"]["missing_key"] is True and N.llm_check(issue).problems
+
+
+def test_item_failures_hold_only_past_half_and_a_source_down_holds():
+    """topic-mail 0.6.0 fields in the record: this pipeline records none today, but the read-back honours them."""
+    base = {"calls": 3, "failed": 0, "missing_key": False, "failures": []}
+    one = {**ISSUE, "llm": {**base, "items": 10, "item_failures": ["doc 4: HTTP 404"]}}
+    assert N.llm_check(one).problems == [] and N.llm_check(one).notes == ["doc 4: HTTP 404"]
+    most = {**ISSUE, "llm": {**base, "items": 4, "item_failures": ["a: x", "b: x", "c: x"]}}
+    assert N.llm_check(most).problems
+    down = {**ISSUE, "llm": {**base, "sources_down": ["usaspending mirror: HTTP 503"]}}
+    assert "couldn't be read" in N.llm_check(down).problems[0]
+    api = {**ISSUE, "llm": {**base, "failed": 1, "failures": ["subject: APIStatusError: credit balance too low"]}}
+    assert N.llm_check(api).problems
