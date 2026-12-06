@@ -508,7 +508,7 @@ requires-dist = [
     { name = "pyarrow", specifier = ">=26.0.1" },
     { name = "pyyaml", specifier = ">=6.0.3" },
     { name = "requests", specifier = ">=2.32" },
-    { name = "topic-mail", git = "https://github.com/abigailhaddad/topic-mail?rev=2ad6892030868f5195101b9b3d39ff373fc0c4ab" },
+    { name = "topic-mail", git = "https://github.com/abigailhaddad/topic-mail?rev=afb669023da7264360579969c7f1ed7086425790" },
 ]
 
 [package.metadata.requires-dev]
@@ -843,8 +843,8 @@ wheels = [
 
 [[package]]
 name = "topic-mail"
-version = "0.4.0"
-source = { git = "https://github.com/abigailhaddad/topic-mail?rev=2ad6892030868f5195101b9b3d39ff373fc0c4ab#2ad6892030868f5195101b9b3d39ff373fc0c4ab" }
+version = "0.5.0"
+source = { git = "https://github.com/abigailhaddad/topic-mail?rev=afb669023da7264360579969c7f1ed7086425790#afb669023da7264360579969c7f1ed7086425790" }
 dependencies = [
     { name = "pyyaml" },
     { name = "requests" },
