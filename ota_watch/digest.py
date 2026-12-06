@@ -29,6 +29,12 @@ sentence by sentence against the records it cites; it is left out if any check f
 (Haiku) writes the email subject for the top kept pick (subject.py), checked in code, with the top headline
 shortened at a word as the fallback.
 
+Failed calls (rule revised 2026-12-05): a failed picks call stops the run (no issue file). A failed opening or subject
+call (after retries) still leaves its fallback on the page, but is recorded in the run's topic_mail.LLMCheck, saved
+in the issue file under "llm" with a missing ANTHROPIC_API_KEY, and newsletter.py holds that week's email (draft
+saved, exit 3). An opening the checks reject is not a failure and does not hold. This pipeline reads no per-item
+upstream documents with a model, so it records no item failures or source_down.
+
 Spending limit (spend.py): if the three calls could pass, or do pass, spend.cap_usd_per_run in
 config/ota-watch.yaml, the run stops before the issue file is written and exits 4 (nothing saved or sent).
 
@@ -303,9 +309,9 @@ def summarize(rows: list[dict]) -> dict:
 
 
 def call_model(rows: list[dict], client=None) -> tuple[list[dict], dict]:
-    import anthropic
+    from topic_mail import anthropic_client
 
-    c = client or anthropic.Anthropic(
+    c = client or anthropic_client(
         default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
         if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
     prompt = PROMPT.format(n=len(rows), lo=min(3, len(rows)), hi=MAX_PICKS,
@@ -372,6 +378,22 @@ def select(docs: dict[str, dict], *, after: str | None, until: str,
     return sorted(rows, key=lambda r: (r.get("signed") or "", r["key"]))
 
 
+def held_and_unsent(issue: dict) -> bool:
+    """True when this issue was built with a model-call problem (its email is held) and Buttondown has no sent or
+    scheduled email for its edition. Anything unclear (no key, the lookup fails) is False: no rebuild, so a retry
+    can never build over an issue whose email went out."""
+    from topic_mail.core import DONE, find_edition
+
+    from .newsletter import TOPIC, llm_check
+    if not llm_check(issue).problems:
+        return False
+    try:
+        return not any(e.get("status") in DONE for e in find_edition(TOPIC, issue["date"]))
+    except Exception as exc:   # noqa: BLE001
+        print(f"could not check Buttondown for edition {issue['date']} ({exc}); not rebuilding", file=sys.stderr)
+        return False
+
+
 def main(argv=None, client=None) -> int:
     p = argparse.ArgumentParser(prog="ota_watch.digest")
     p.add_argument("--date", help="issue date (default: today, UTC)")
@@ -384,9 +406,18 @@ def main(argv=None, client=None) -> int:
     date = a.date or dt.datetime.now(dt.timezone.utc).date().isoformat()
     files = issue_files()
     last = json.loads(files[-1].read_text()) if files else None
+    rebuild = False
     if last and not a.dry_run and same_week(last["date"], date):
-        print(f"newest issue is {last['date']}, the same week as {date}; one issue a week, nothing built")
-        return 0
+        if not held_and_unsent(last):
+            print(f"newest issue is {last['date']}, the same week as {date}; one issue a week, nothing built")
+            return 0
+        # A same-day retry after a held send: this week's issue was built with a failed model call and its email
+        # was never sent. Build it again over the same window, under the same date (so the same edition).
+        print(f"newest issue {last['date']} was built with a failed model call and its email was not sent; "
+              f"building it again")
+        rebuild, date = True, last["date"]
+        a.signed_from, a.signed_to = (last["window"].get("signed_from"), last["window"].get("signed_to"))
+        last = {"window": {"first_seen_to": last["window"].get("first_seen_after")}}
     if not (a.signed_from or a.signed_to) and last is None:
         raise SystemExit("no previous issue: give --signed-from/--signed-to for the first one")
     after = None if (a.signed_from or a.signed_to) else last["window"]["first_seen_to"]
@@ -395,17 +426,22 @@ def main(argv=None, client=None) -> int:
     window = ({"kind": "signed", "signed_from": a.signed_from, "signed_to": a.signed_to, "first_seen_to": cutoff}
               if (a.signed_from or a.signed_to) else
               {"kind": "first_seen", "first_seen_after": after, "first_seen_to": cutoff})
+    from topic_mail import LLMCheck, retry_waited
+
     from . import opening, subject
+    llm = LLMCheck()   # a missing ANTHROPIC_API_KEY, or a failed opening or subject call, holds the email
     spend.LEDGER = spend.Ledger(spend.CAP_USD if a.cap is None else a.cap)   # this run's spending, from zero
     try:
-        picks, usage = call_model(rows, client) if rows else ([], {})
+        picks, usage = call_model(rows, client) if rows else ([], {})   # a failure here stops the run
+        if rows:
+            llm.ok()
         issue = build_issue(rows, picks, usage, date=date, window=window)
         # The written opening: a second, smaller call, checked sentence by sentence in code (opening.py). A failed
         # check leaves the opening out of the page, and the reasons in the issue file.
-        issue["opening"] = opening.write(issue, client) if rows else None
+        issue["opening"] = opening.write(issue, client, llm) if rows else None
         # The email subject (subject.py): a third, cheap call for the top kept pick only, checked in code; it falls
         # back to the top headline shortened at a word.
-        issue["subject"] = subject.write(issue, client)
+        issue["subject"] = subject.write(issue, client, llm)
     except spend.CapReached as exc:
         # before the issue file is written: nothing saved, committed, deployed or emailed; the run fails
         print(f"::error::SPEND CAP REACHED, nothing sent: {exc}. The limit is set well above real spend "
@@ -413,16 +449,19 @@ def main(argv=None, client=None) -> int:
               f"rerunning (--cap raises it for one run).", file=sys.stderr)
         return spend.CAP_EXIT
     issue["spend"] = spend.LEDGER.as_dict()
+    issue["llm"] = llm.summary() | {"retry_waited_s": round(retry_waited(), 1)}   # newsletter.py reads it: any problem holds the email
+    for why in llm.problems:
+        print(f"::warning::this week's email will be held: {why}", file=sys.stderr)
     print(json.dumps({k: issue[k] for k in ("date", "window", "summary")} | {
         "picks": [p["headline"] for p in issue["picks"]],
         "dropped": [(d["headline"], d["dropped_because"]) for d in issue["dropped"]], "usage": usage,
         "opening": {k: (issue["opening"] or {}).get(k) for k in ("status", "text", "problems", "usage")},
-        "subject": issue["subject"], "spend": issue["spend"]},
+        "subject": issue["subject"], "spend": issue["spend"], "llm": issue["llm"]},
         indent=1, ensure_ascii=False), file=sys.stderr)
     if not a.dry_run:
         ISSUES.mkdir(parents=True, exist_ok=True)
         path = ISSUES / f"{date}.json"
-        if path.exists():
+        if path.exists() and not rebuild:
             raise SystemExit(f"{path} exists")
         path.write_text(json.dumps(issue, indent=1, ensure_ascii=False) + "\n")
     return 0

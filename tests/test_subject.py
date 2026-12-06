@@ -179,7 +179,7 @@ def test_digest_build_stores_the_subject(monkeypatch, tmp_path):
     monkeypatch.setattr(digest, "call_model", lambda rows, client=None: ([{
         "indices": [0], "headline": "Army obligates $49M to County of Osceola", "why": "For packaging.",
         "quote_index": 0, "quote": "advanced packaging prototype"}], {"model": "m"}))
-    monkeypatch.setattr(opening, "write", lambda issue, client=None: None)
+    monkeypatch.setattr(opening, "write", lambda issue, client=None, llm=None: None)
     c = _Client(json.dumps({"options": ["Army obligates $49M to County of Osceola"]}))
     assert digest.main(["--date", "2026-11-30"], client=c) == 0
     issue = json.loads((tmp_path / "2026-11-30.json").read_text())

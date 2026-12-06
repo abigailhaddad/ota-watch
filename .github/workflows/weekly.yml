@@ -18,8 +18,9 @@ name: OTA Watch
 # Data Stories newsletter (ota_watch/newsletter.py, via topic-mail). A scheduled run sends it only when the
 # repository variable SEND_ENABLED is "true"; otherwise it saves a checked Buttondown draft. A manual run with
 # example: true skips everything else and saves an "[Example]" draft of the newest issue, with a test copy to
-# the PREVIEW_TO secret if set. A held send (the newest issue is not this week's) is saved as a draft and the
-# run fails at the end, after the Hugging Face and SQLite steps. The arguments come from topic-mail's send-mode
+# the PREVIEW_TO secret if set. A held send (the newest issue is not this week's, or a model call failed or
+# ANTHROPIC_API_KEY was missing when it was built: its "llm" record) is saved as a draft and the run fails at
+# the end, after the Hugging Face and SQLite steps. The arguments come from topic-mail's send-mode
 # action; a failed run opens an issue through topic-mail's notify workflow. The newsletter-cron Worker
 # (abigailhaddad/topic-mail cron-trigger/) starts the daily run at 7:00 am ET with a dispatch, scheduled: true,
 # which is the scheduled run and sends on Mondays (a plain manual run only drafts).
@@ -118,7 +119,7 @@ jobs:
         id: newsletter
         if: steps.email_day.outputs.go == 'true'
         continue-on-error: true
-        uses: abigailhaddad/topic-mail/.github/actions/send-mode@403906cd2f21644cdf8ec2ed8371ce395027fd9c
+        uses: abigailhaddad/topic-mail/.github/actions/send-mode@8d24c394a3452ce4b65a9f5e5da492d1d0c4ae3e
         with:
           run: uv run python -m ota_watch.newsletter
           example: ${{ inputs.example }}
@@ -166,7 +167,7 @@ jobs:
   notify:
     needs: weekly
     if: always()
-    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@403906cd2f21644cdf8ec2ed8371ce395027fd9c
+    uses: abigailhaddad/topic-mail/.github/workflows/notify.yml@8d24c394a3452ce4b65a9f5e5da492d1d0c4ae3e
     permissions:
       issues: write
     with:
