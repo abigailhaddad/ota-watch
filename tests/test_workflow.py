@@ -8,7 +8,7 @@ import yaml
 WF = yaml.safe_load((Path(__file__).resolve().parent.parent / ".github" / "workflows" / "weekly.yml").read_text())
 STEPS = {s.get("name"): s for s in WF["jobs"]["weekly"]["steps"] if s.get("name")}
 TOPIC_MAIL = "abigailhaddad/topic-mail/.github/"
-PIN = "@c1739284af1db0e6f294abcb4ccbb0ddb01504a5"
+PIN = "@8d24c394a3452ce4b65a9f5e5da492d1d0c4ae3e"
 GATE = "Is today an email day?"
 EMAIL = "Email the week's issue (Mondays only)"
 FAIL = "Fail the run if the email step failed or held a send"
