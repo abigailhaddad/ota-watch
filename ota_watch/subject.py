@@ -201,9 +201,9 @@ def full(top: str | None) -> str:
 
 
 def call_model(pick: dict, client=None) -> tuple[list[str], dict]:
-    import anthropic
+    from topic_mail import anthropic_client
 
-    c = client or anthropic.Anthropic(
+    c = client or anthropic_client(
         default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
         if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
     prompt = _CFG["prompt"].replace("<<MAX>>", str(room())).replace("<<PREFIX>>", prefix())

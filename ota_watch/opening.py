@@ -116,9 +116,9 @@ PROMPT = _CFG["prompt"]
 
 
 def call_model(ftext: str, client=None) -> tuple[list[dict], dict]:
-    import anthropic
+    from topic_mail import anthropic_client
 
-    c = client or anthropic.Anthropic(
+    c = client or anthropic_client(
         default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
         if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
     prompt = PROMPT.format(facts=ftext, voice=VOICE)

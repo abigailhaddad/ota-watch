@@ -309,9 +309,9 @@ def summarize(rows: list[dict]) -> dict:
 
 
 def call_model(rows: list[dict], client=None) -> tuple[list[dict], dict]:
-    import anthropic
+    from topic_mail import anthropic_client
 
-    c = client or anthropic.Anthropic(
+    c = client or anthropic_client(
         default_headers={"anthropic-workspace-id": os.environ["ANTHROPIC_WORKSPACE_ID"]}
         if os.environ.get("ANTHROPIC_WORKSPACE_ID") else None)
     prompt = PROMPT.format(n=len(rows), lo=min(3, len(rows)), hi=MAX_PICKS,
@@ -378,6 +378,22 @@ def select(docs: dict[str, dict], *, after: str | None, until: str,
     return sorted(rows, key=lambda r: (r.get("signed") or "", r["key"]))
 
 
+def held_and_unsent(issue: dict) -> bool:
+    """True when this issue was built with a model-call problem (its email is held) and Buttondown has no sent or
+    scheduled email for its edition. Anything unclear (no key, the lookup fails) is False: no rebuild, so a retry
+    can never build over an issue whose email went out."""
+    from topic_mail.core import DONE, find_edition
+
+    from .newsletter import TOPIC, llm_check
+    if not llm_check(issue).problems:
+        return False
+    try:
+        return not any(e.get("status") in DONE for e in find_edition(TOPIC, issue["date"]))
+    except Exception as exc:   # noqa: BLE001
+        print(f"could not check Buttondown for edition {issue['date']} ({exc}); not rebuilding", file=sys.stderr)
+        return False
+
+
 def main(argv=None, client=None) -> int:
     p = argparse.ArgumentParser(prog="ota_watch.digest")
     p.add_argument("--date", help="issue date (default: today, UTC)")
@@ -390,9 +406,18 @@ def main(argv=None, client=None) -> int:
     date = a.date or dt.datetime.now(dt.timezone.utc).date().isoformat()
     files = issue_files()
     last = json.loads(files[-1].read_text()) if files else None
+    rebuild = False
     if last and not a.dry_run and same_week(last["date"], date):
-        print(f"newest issue is {last['date']}, the same week as {date}; one issue a week, nothing built")
-        return 0
+        if not held_and_unsent(last):
+            print(f"newest issue is {last['date']}, the same week as {date}; one issue a week, nothing built")
+            return 0
+        # A same-day retry after a held send: this week's issue was built with a failed model call and its email
+        # was never sent. Build it again over the same window, under the same date (so the same edition).
+        print(f"newest issue {last['date']} was built with a failed model call and its email was not sent; "
+              f"building it again")
+        rebuild, date = True, last["date"]
+        a.signed_from, a.signed_to = (last["window"].get("signed_from"), last["window"].get("signed_to"))
+        last = {"window": {"first_seen_to": last["window"].get("first_seen_after")}}
     if not (a.signed_from or a.signed_to) and last is None:
         raise SystemExit("no previous issue: give --signed-from/--signed-to for the first one")
     after = None if (a.signed_from or a.signed_to) else last["window"]["first_seen_to"]
@@ -401,7 +426,7 @@ def main(argv=None, client=None) -> int:
     window = ({"kind": "signed", "signed_from": a.signed_from, "signed_to": a.signed_to, "first_seen_to": cutoff}
               if (a.signed_from or a.signed_to) else
               {"kind": "first_seen", "first_seen_after": after, "first_seen_to": cutoff})
-    from topic_mail import LLMCheck
+    from topic_mail import LLMCheck, retry_waited
 
     from . import opening, subject
     llm = LLMCheck()   # a missing ANTHROPIC_API_KEY, or a failed opening or subject call, holds the email
@@ -424,7 +449,7 @@ def main(argv=None, client=None) -> int:
               f"rerunning (--cap raises it for one run).", file=sys.stderr)
         return spend.CAP_EXIT
     issue["spend"] = spend.LEDGER.as_dict()
-    issue["llm"] = llm.summary()   # newsletter.py reads it: any problem holds the email
+    issue["llm"] = llm.summary() | {"retry_waited_s": round(retry_waited(), 1)}   # newsletter.py reads it: any problem holds the email
     for why in llm.problems:
         print(f"::warning::this week's email will be held: {why}", file=sys.stderr)
     print(json.dumps({k: issue[k] for k in ("date", "window", "summary")} | {
@@ -436,7 +461,7 @@ def main(argv=None, client=None) -> int:
     if not a.dry_run:
         ISSUES.mkdir(parents=True, exist_ok=True)
         path = ISSUES / f"{date}.json"
-        if path.exists():
+        if path.exists() and not rebuild:
             raise SystemExit(f"{path} exists")
         path.write_text(json.dumps(issue, indent=1, ensure_ascii=False) + "\n")
     return 0

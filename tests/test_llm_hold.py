@@ -152,3 +152,56 @@ def test_item_failures_hold_only_past_half_and_a_source_down_holds():
     assert "couldn't be read" in N.llm_check(down).problems[0]
     api = {**ISSUE, "llm": {**base, "failed": 1, "failures": ["subject: APIStatusError: credit balance too low"]}}
     assert N.llm_check(api).problems
+
+
+def test_model_calls_go_through_topic_mails_retrying_client(monkeypatch):
+    import topic_mail
+    built = []
+
+    class _Fake:
+        def __init__(self, **kw):
+            built.append(kw)
+            self.messages = self
+
+        def create(self, **kw):
+            raise RuntimeError("stop here")
+
+    monkeypatch.setattr(topic_mail, "anthropic_client", lambda **kw: _Fake(**kw))
+    monkeypatch.setenv("ANTHROPIC_WORKSPACE_ID", "wrk_1")
+    for call in (lambda: digest.call_model([ROW]), lambda: opening.call_model("facts"), lambda: subject.call_model(PICK)):
+        with pytest.raises(Exception):
+            call()
+    assert len(built) == 3 and all(b == {"default_headers": {"anthropic-workspace-id": "wrk_1"}} for b in built)
+
+
+def _held_issue(day="2026-11-30"):
+    return {"date": day, "window": {"kind": "first_seen", "first_seen_after": "2026-11-23", "first_seen_to": day},
+            "llm": {"calls": 3, "failed": 1, "missing_key": False, "failures": ["subject: overloaded"]}}
+
+
+def test_same_day_retry_rebuilds_a_held_unsent_issue_with_the_same_date_and_window(week, monkeypatch):
+    (week / "2026-11-30.json").write_text(json.dumps(_held_issue()))
+    monkeypatch.setattr("topic_mail.core.find_edition", lambda topic, edition, api_key=None: [{"status": "draft"}])
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    monkeypatch.setattr(opening, "write", lambda issue, client=None, llm=None: None)
+    monkeypatch.setattr(subject, "write", lambda issue, client=None, llm=None: None)
+    assert digest.main(["--date", "2026-11-30"]) == 0
+    issue = json.loads((week / "2026-11-30.json").read_text())
+    assert issue["window"]["first_seen_after"] == "2026-11-23" and not N.llm_check(issue).problems
+    assert sorted(p.name for p in week.iterdir()) == ["2026-11-23.json", "2026-11-30.json"]
+
+
+def test_retry_builds_nothing_when_the_email_went_out_or_the_lookup_fails(week, monkeypatch):
+    (week / "2026-11-30.json").write_text(json.dumps(_held_issue()))
+    monkeypatch.setattr(digest, "call_model", lambda *a, **k: pytest.fail("built again"))
+    monkeypatch.setattr("topic_mail.core.find_edition", lambda topic, edition, api_key=None: [{"status": "sent"}])
+    assert digest.main(["--date", "2026-11-30"]) == 0
+
+    def down(*a, **k):
+        raise RuntimeError("no BUTTONDOWN_API_KEY")
+    monkeypatch.setattr("topic_mail.core.find_edition", down)
+    assert digest.main(["--date", "2026-11-30"]) == 0
+    clean = _held_issue() | {"llm": {"calls": 3, "failed": 0, "missing_key": False, "failures": []}}
+    (week / "2026-11-30.json").write_text(json.dumps(clean))
+    monkeypatch.setattr("topic_mail.core.find_edition", lambda *a, **k: pytest.fail("looked up a clean issue"))
+    assert digest.main(["--date", "2026-11-30"]) == 0
