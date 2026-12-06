@@ -13,6 +13,11 @@ first, and never sends the same edition (the issue date) twice, so a rerun is sa
 A send of an issue from an earlier week is held: it is saved as a draft, the reason goes to stderr, and the exit
 code is 3 (topic_mail.HELD_EXIT) so the workflow run fails and its notify job opens an issue.
 
+A send is also held (topic_mail.HeldSend, the same exit code) when the issue's build had a model call fail or no
+ANTHROPIC_API_KEY (the 2026-12-06 rule): digest.py saves that under "llm" in the issue file, and ``llm_check``
+reads it back. Issues built before then have no "llm"; for those an opening with status "error" or a subject with
+call problems counts. To send that week after all, delete the issue file and rebuild it (digest: true).
+
 Named newsletter.py, not email.py, so it can never shadow the standard library's email package.
 """
 from __future__ import annotations
@@ -23,7 +28,7 @@ import json
 import sys
 from pathlib import Path
 
-from topic_mail import HELD_EXIT, footer, send
+from topic_mail import HELD_EXIT, HeldSend, LLMCheck, footer, send
 
 from .config import PROJECT_URL, SITE_URL
 from .digest import ISSUES, same_week, shown
@@ -75,6 +80,26 @@ def body(issue: dict) -> str:
     return "\n".join(out)
 
 
+def llm_check(issue: dict) -> LLMCheck:
+    """The issue build's model-call record as a topic_mail.LLMCheck for send(): any problem in it holds the send."""
+    llm = LLMCheck(env=None)   # this step makes no call; the key that mattered was the build's
+    rec = issue.get("llm")
+    if rec is not None:
+        if rec.get("missing_key"):
+            llm.failed("ANTHROPIC_API_KEY", "not set when the issue was built")
+        for f in rec.get("failures") or []:
+            what, _, why = str(f).partition(": ")
+            llm.failed(what, why or None)
+        return llm
+    # built before the issue file carried "llm": the opening's and the subject's own records of a failed call
+    o = issue.get("opening") or {}
+    if o.get("status") == "error":
+        llm.failed("opening", "; ".join(o.get("problems") or []) or None)
+    for why in (issue.get("subject") or {}).get("problems") or []:
+        llm.failed("subject", why)
+    return llm
+
+
 def newest_issue() -> Path:
     files = sorted(ISSUES.glob("*.json"))
     if not files:
@@ -107,7 +132,12 @@ def main(argv=None, today: dt.date | None = None) -> int:
     if a.example:
         subj = T["email_example"] + subj
     edition = issue["date"] + ("-example" if a.example else "")
-    r = send(TOPIC, subj[:250], text, edition=edition, mode=mode, preview_to=a.preview_to or None)
+    try:
+        r = send(TOPIC, subj[:250], text, edition=edition, mode=mode, preview_to=a.preview_to or None,
+                 llm=llm_check(issue))
+    except HeldSend as exc:
+        print(str(exc), file=sys.stderr)
+        return HELD
     print(json.dumps({k: r.get(k) for k in ("action", "id", "status", "url")}))
     return HELD if held else 0
 

@@ -2,7 +2,8 @@
 
 Pattern copied from tracker-weekly's opening.py: code builds the facts, Claude writes the prose from them and
 nothing else, and code checks every sentence before it is used. If any check fails the opening is left out and
-the issue goes without it.
+the issue goes without it. If the call itself fails, the opening is left out of the page too, and the failure is
+recorded in the run's LLMCheck (digest.main), which holds the week's email (newsletter.py).
 
 The facts come from the issue file alone (its `records`, the same ones the page lists): the new agreements, orders
 and vehicles (mod 0), largest first, up to MAX_NEW, and the MAX_MODS largest modifications, each with its PIID,
@@ -251,9 +252,10 @@ def problems(sentences: list[dict], f: dict, index: dict, recs: list[dict]) -> l
     return out
 
 
-def write(issue: dict, client=None) -> dict:
+def write(issue: dict, client=None, llm=None) -> dict:
     """{"status": kept|dropped|error|skipped, "text", "sources", "problems", "usage"}. Only the spending limit
-    (spend.CapReached) raises."""
+    (spend.CapReached) raises. llm: the run's topic_mail.LLMCheck; a failed call is recorded there, which holds
+    the week's send (2026-12-06 rule). A dropped opening (the checks refused it) is not a failure."""
     f, index = facts(issue)
     if not index:
         return {"status": "skipped", "text": None, "sources": [], "problems": ["no records"], "usage": {}}
@@ -261,8 +263,12 @@ def write(issue: dict, client=None) -> dict:
         sentences, usage = call_model(facts_text(f), client)
     except spend.CapReached:   # the limit stops the run (digest.main): never an issue without its opening
         raise
-    except Exception as exc:  # noqa: BLE001 - any failure means no opening
+    except Exception as exc:  # noqa: BLE001 - any failure means no opening, and holds the send
+        if llm is not None:
+            llm.failed("opening", exc)
         return {"status": "error", "text": None, "sources": [], "problems": [f"{type(exc).__name__}: {exc}"[:300]], "usage": {}}
+    if llm is not None:
+        llm.ok()
     recs = issue["records"]
     p = problems(sentences, f, index, recs)
     text = " ".join(" ".join(str(s.get("text") or "").split()) for s in sentences)

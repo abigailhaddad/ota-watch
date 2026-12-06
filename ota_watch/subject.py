@@ -17,7 +17,8 @@ code takes the first that passes ``check``:
   ("6 agreements").
 
 If none passes, or the call fails, the subject is the top headline shortened at a word (``fallback``); if that
-headline breaks the date or counts rule, the topic name alone. The result goes in the issue file under
+headline breaks the date or counts rule, the topic name alone. A failed call (not a turned-down option) is also
+recorded in the run's LLMCheck (digest.main), which holds the week's email (newsletter.py, 2026-12-06 rule). The result goes in the issue file under
 "subject"; the email (newsletter.py) reads it there, checks it again, and makes no model call of its own.
 """
 from __future__ import annotations
@@ -219,20 +220,24 @@ def call_model(pick: dict, client=None) -> tuple[list[str], dict]:
                                        "output_tokens": r.usage.output_tokens}
 
 
-def write(issue: dict, client=None) -> dict | None:
+def write(issue: dict, client=None, llm=None) -> dict | None:
     """{"text", "source": model|fallback|name, "options", "turned_down", "problems", "usage"} for the issue's top
-    pick, or None with no picks. A failed call falls back to the headline; only the spending limit (spend.CapReached)
-    raises."""
+    pick, or None with no picks. A failed call falls back to the headline and is recorded in llm (the run's
+    topic_mail.LLMCheck), which holds the send; only the spending limit (spend.CapReached) raises."""
     if not issue.get("picks"):
         return None
     pick = issue["picks"][0]
     options, usage, problems = [], {}, []
     try:
         options, usage = call_model(pick, client)
+        if llm is not None:
+            llm.ok()
     except spend.CapReached:   # the limit stops the run (digest.main), not a fallback subject
         raise
-    except Exception as exc:   # the subject is a nicety: a failed call leaves the shortened headline
+    except Exception as exc:   # the draft keeps the shortened headline; the failure holds the send
         problems.append(f"{type(exc).__name__}: {exc}"[:300])
+        if llm is not None:
+            llm.failed("subject", exc)
     text, turned_down = choose(options, pick, issue.get("records"))
     source = "model"
     if text is None:

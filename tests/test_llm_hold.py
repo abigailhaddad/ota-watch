@@ -1,0 +1,141 @@
+"""2026-12-06 rule: any model call that fails after its retries, or a missing ANTHROPIC_API_KEY, holds the week's
+send. digest.py records the build's calls under "llm" in the issue file; newsletter.py turns that into a
+topic_mail.LLMCheck and send() saves a draft and raises HeldSend instead of sending (exit 3). No network: the
+draft save is faked inside topic_mail."""
+import datetime as dt
+import json
+from pathlib import Path
+
+import pytest
+import topic_mail.core as core
+
+from ota_watch import collect, digest, opening, subject
+from ota_watch import newsletter as N
+
+ROOT = Path(__file__).resolve().parent.parent
+ISSUE = json.loads((ROOT / "data" / "issues" / "2026-11-23.json").read_text())
+THIS_WEEK = dt.date(2026, 11, 24)
+
+
+@pytest.fixture
+def buttondown(monkeypatch):
+    """The real topic_mail.send; its draft save (the only network call on a held send) is faked, and any attempt
+    to really send fails the test."""
+    seen = []
+    real = core.send
+
+    def fake(topic, subject, body, edition, *, mode="draft", llm=None, **kw):
+        if mode == "send" and not (llm is not None and llm.problems):
+            raise AssertionError("a real send was attempted")
+        if mode == "draft" and llm is None:
+            seen.append({"mode": mode, "edition": edition, "subject": subject})
+            return {"action": "draft", "id": "em_1", "status": "draft", "url": None}
+        return real(topic, subject, body, edition, mode=mode, llm=llm, **kw)
+    monkeypatch.setattr(core, "send", fake)
+    monkeypatch.setattr(N, "send", fake)
+    return seen
+
+
+def write(tmp_path, issue) -> str:
+    p = tmp_path / f"{issue['date']}.json"
+    p.write_text(json.dumps(issue))
+    return str(p)
+
+
+def test_a_failed_call_at_build_holds_the_send_and_saves_a_draft(tmp_path, buttondown, capsys):
+    issue = {**ISSUE, "llm": {"calls": 3, "failed": 1, "missing_key": False,
+                              "failures": ["subject: APIStatusError: overloaded"]}}
+    assert N.main([write(tmp_path, issue), "--mode", "send"], today=THIS_WEEK) == N.HELD == 3
+    assert buttondown == [{"mode": "draft", "edition": "2026-11-23", "subject": N.subject(issue)}]
+    err = capsys.readouterr().err
+    assert "NOT SENDING" in err and "subject: APIStatusError: overloaded" in err
+
+
+def test_a_missing_key_at_build_holds_the_send(tmp_path, buttondown, capsys):
+    issue = {**ISSUE, "llm": {"calls": 0, "failed": 0, "missing_key": True, "failures": []}}
+    assert N.main([write(tmp_path, issue), "--mode", "send"], today=THIS_WEEK) == 3
+    assert [c["mode"] for c in buttondown] == ["draft"] and "ANTHROPIC_API_KEY" in capsys.readouterr().err
+
+
+def test_a_quiet_week_with_no_key_holds_instead_of_sending_nothing_picked(tmp_path, buttondown):
+    issue = {**ISSUE, "picks": [], "records": [], "opening": None, "subject": None,
+             "llm": {"calls": 0, "failed": 0, "missing_key": True, "failures": []}}
+    assert N.main([write(tmp_path, issue), "--mode", "send"], today=THIS_WEEK) == 3
+    assert [c["mode"] for c in buttondown] == ["draft"]
+
+
+def test_an_issue_built_before_the_llm_record_holds_on_an_errored_opening(tmp_path, buttondown):
+    issue = {k: v for k, v in ISSUE.items() if k != "llm"}
+    issue["opening"] = {"status": "error", "text": None, "sources": [], "problems": ["RuntimeError: boom"], "usage": {}}
+    assert N.main([write(tmp_path, issue), "--mode", "send"], today=THIS_WEEK) == 3
+
+
+def test_a_dropped_opening_or_turned_down_subject_is_not_a_failure():
+    issue = {k: v for k, v in ISSUE.items() if k != "llm"}
+    issue["opening"] = {"status": "dropped", "problems": ["sentence 'x': hype word"]}
+    issue["subject"] = {**(issue.get("subject") or {}), "problems": [], "turned_down": [{"value": "x", "reason": "y"}]}
+    assert N.llm_check(issue).problems == []
+    assert N.llm_check({**ISSUE, "llm": {"calls": 3, "failed": 0, "missing_key": False, "failures": []}}).problems == []
+
+
+def test_a_clean_build_reaches_the_send_with_no_problems(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(N, "send", lambda *a, llm=None, mode=None, **k: seen.append((mode, llm.problems)) or {})
+    issue = {**ISSUE, "llm": {"calls": 3, "failed": 0, "missing_key": False, "failures": []}}
+    assert N.main([write(tmp_path, issue), "--mode", "send"], today=THIS_WEEK) == 0
+    assert seen == [("send", [])]
+
+
+def test_drafts_and_examples_still_build_after_a_failure(tmp_path, monkeypatch):
+    seen = []
+    monkeypatch.setattr(N, "send", lambda *a, llm=None, mode=None, **k: seen.append((mode, bool(llm.problems))) or {})
+    issue = {**ISSUE, "llm": {"calls": 3, "failed": 1, "missing_key": False, "failures": ["opening: boom"]}}
+    path = write(tmp_path, issue)
+    assert N.main([path], today=THIS_WEEK) == 0
+    assert N.main([path, "--example"], today=THIS_WEEK) == 0
+    assert seen == [("draft", True), ("draft", True)]
+
+
+ROW = {"key": "k1", "piid": "W1", "mod": "0", "first_seen": "2026-11-25T00:00:00+00:00", "signed": "2026-08-01",
+       "obligated": "49400000", "vendor": "COUNTY OF OSCEOLA", "contracting_agency": "DEPT OF THE ARMY",
+       "description": "ADVANCED PACKAGING PROTOTYPE FOR THE COUNTY"}
+PICK = {"indices": [0], "headline": "Army obligates $49M to County of Osceola", "why": "For packaging.",
+        "quote_index": 0, "quote": "advanced packaging prototype"}
+
+
+class _Boom:
+    """A client whose every call fails (the opening's and the subject's)."""
+    def __init__(self):
+        self.messages = self
+
+    def create(self, **kw):
+        raise RuntimeError("overloaded after retries")
+
+
+@pytest.fixture
+def week(monkeypatch, tmp_path):
+    monkeypatch.setattr(digest, "ISSUES", tmp_path)
+    (tmp_path / "2026-11-23.json").write_text(json.dumps({"date": "2026-11-23", "window": {"first_seen_to": "2026-11-23"}}))
+    monkeypatch.setattr(collect, "load", lambda: {"k1": ROW})
+    monkeypatch.setattr(digest, "call_model", lambda rows, client=None: ([PICK], {"model": "m"}))
+    return tmp_path
+
+
+def test_digest_records_failed_opening_and_subject_calls_and_keeps_the_fallbacks(week, monkeypatch, capsys):
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test")
+    assert digest.main(["--date", "2026-11-30"], client=_Boom()) == 0
+    issue = json.loads((week / "2026-11-30.json").read_text())
+    assert issue["llm"]["failed"] == 2 and issue["llm"]["missing_key"] is False
+    assert [f.split(":")[0] for f in issue["llm"]["failures"]] == ["opening", "subject"]
+    assert issue["opening"]["status"] == "error" and issue["subject"]["source"] == "fallback"
+    assert "email will be held" in capsys.readouterr().err
+    assert N.llm_check(issue).problems
+
+
+def test_digest_records_a_missing_key(week, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(opening, "write", lambda issue, client=None, llm=None: None)
+    monkeypatch.setattr(subject, "write", lambda issue, client=None, llm=None: None)
+    assert digest.main(["--date", "2026-11-30"]) == 0
+    issue = json.loads((week / "2026-11-30.json").read_text())
+    assert issue["llm"]["missing_key"] is True and N.llm_check(issue).problems

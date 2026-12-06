@@ -29,6 +29,10 @@ sentence by sentence against the records it cites; it is left out if any check f
 (Haiku) writes the email subject for the top kept pick (subject.py), checked in code, with the top headline
 shortened at a word as the fallback.
 
+Failed calls (2026-12-06 rule): a failed picks call stops the run (no issue file). A failed opening or subject call
+still leaves its fallback on the page, but is recorded in the run's topic_mail.LLMCheck, saved in the issue file
+under "llm" with a missing ANTHROPIC_API_KEY, and newsletter.py holds that week's email (draft saved, exit 3).
+
 Spending limit (spend.py): if the three calls could pass, or do pass, spend.cap_usd_per_run in
 config/ota-watch.yaml, the run stops before the issue file is written and exits 4 (nothing saved or sent).
 
@@ -395,17 +399,22 @@ def main(argv=None, client=None) -> int:
     window = ({"kind": "signed", "signed_from": a.signed_from, "signed_to": a.signed_to, "first_seen_to": cutoff}
               if (a.signed_from or a.signed_to) else
               {"kind": "first_seen", "first_seen_after": after, "first_seen_to": cutoff})
+    from topic_mail import LLMCheck
+
     from . import opening, subject
+    llm = LLMCheck()   # a missing ANTHROPIC_API_KEY, or a failed opening or subject call, holds the email
     spend.LEDGER = spend.Ledger(spend.CAP_USD if a.cap is None else a.cap)   # this run's spending, from zero
     try:
-        picks, usage = call_model(rows, client) if rows else ([], {})
+        picks, usage = call_model(rows, client) if rows else ([], {})   # a failure here stops the run
+        if rows:
+            llm.ok()
         issue = build_issue(rows, picks, usage, date=date, window=window)
         # The written opening: a second, smaller call, checked sentence by sentence in code (opening.py). A failed
         # check leaves the opening out of the page, and the reasons in the issue file.
-        issue["opening"] = opening.write(issue, client) if rows else None
+        issue["opening"] = opening.write(issue, client, llm) if rows else None
         # The email subject (subject.py): a third, cheap call for the top kept pick only, checked in code; it falls
         # back to the top headline shortened at a word.
-        issue["subject"] = subject.write(issue, client)
+        issue["subject"] = subject.write(issue, client, llm)
     except spend.CapReached as exc:
         # before the issue file is written: nothing saved, committed, deployed or emailed; the run fails
         print(f"::error::SPEND CAP REACHED, nothing sent: {exc}. The limit is set well above real spend "
@@ -413,11 +422,14 @@ def main(argv=None, client=None) -> int:
               f"rerunning (--cap raises it for one run).", file=sys.stderr)
         return spend.CAP_EXIT
     issue["spend"] = spend.LEDGER.as_dict()
+    issue["llm"] = llm.summary()   # newsletter.py reads it: any problem holds the email
+    for why in llm.problems:
+        print(f"::warning::this week's email will be held: {why}", file=sys.stderr)
     print(json.dumps({k: issue[k] for k in ("date", "window", "summary")} | {
         "picks": [p["headline"] for p in issue["picks"]],
         "dropped": [(d["headline"], d["dropped_because"]) for d in issue["dropped"]], "usage": usage,
         "opening": {k: (issue["opening"] or {}).get(k) for k in ("status", "text", "problems", "usage")},
-        "subject": issue["subject"], "spend": issue["spend"]},
+        "subject": issue["subject"], "spend": issue["spend"], "llm": issue["llm"]},
         indent=1, ensure_ascii=False), file=sys.stderr)
     if not a.dry_run:
         ISSUES.mkdir(parents=True, exist_ok=True)
