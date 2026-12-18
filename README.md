@@ -12,6 +12,11 @@ Every federal Other Transaction (OT) award record newly public in FPDS, listed w
 - Sign up (Federal Data Stories, topic "OTA Watch"): [data-stories.abigailhaddad.com](https://data-stories.abigailhaddad.com/#subscribe)
 - Data dictionary: [docs/data_dictionary.md](docs/data_dictionary.md); SQLite copy: [latest-data release](https://github.com/abigailhaddad/ota-watch/releases/tag/latest-data)
 
+**What is and isn't public:** each action's obligated dollars are public in FPDS (Defense records appear about
+three months after signing). Payments (outlays) are not in FPDS, and this dataset has no outlay field.
+
+**Explore it yourself:** [`notebooks/ot_dollars_over_time.ipynb`](notebooks/ot_dollars_over_time.ipynb) reads the Hugging Face dataset and walks through obligations by year, how concentrated they are, which agencies and vendors, how late Defense records appear, and equity-investment agreements. It computes everything when run.
+
 ## How it works
 
 - Daily collection from FPDS's public feed: [collect.py](ota_watch/collect.py), [fpds.py](ota_watch/fpds.py), scheduled by [weekly.yml](.github/workflows/weekly.yml)
