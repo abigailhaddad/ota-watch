@@ -206,9 +206,57 @@ def reround(text: str, amounts: list[float]) -> str:
     return _MONEY.sub(sub, text or "")
 
 
+NAME_FIELDS = ("department", "contracting_agency", "contracting_office", "funding_agency", "vendor")
+_SMALL = {"OF", "THE", "AND", "FOR", "IN", "ON", "AT", "TO", "A", "AN", "&"}
+# words of four letters or fewer that are words, not acronyms; any other short word stays as FPDS writes it (NIWC, SIIE)
+_WORDS = {"DEPT", "NAVY", "ARMY", "AIR", "SEA", "LAND", "FORT", "BASE", "WEST", "EAST", "CITY", "NEW", "DATA", "TECH",
+          "LAB", "LABS", "BOAT", "CORE", "GULF", "BAY", "HILL", "IRON", "GOLD", "BLUE", "RED", "STAR", "ONE", "TWO"}
+_KEEP_CASE = {"LLC", "LLP", "LP", "USA", "US", "U.S."}
+_FIRM = {"INC": "Inc", "INC.": "Inc.", "CORP": "Corp", "CORP.": "Corp.", "CO": "Co", "CO.": "Co.", "LTD": "Ltd", "LTD.": "Ltd."}
+
+
+def _word_case(core: str, first: bool) -> str:
+    if core.upper() in _FIRM:
+        return _FIRM[core.upper()]
+    if core in _KEEP_CASE or any(c.isdigit() for c in core) or not re.search(r"[AEIOUY]", core) \
+            or (len(core.rstrip(".")) <= 4 and core not in _SMALL and core.rstrip(".") not in _WORDS):
+        return core                                     # an acronym (WHS, PAE, NIWC, ACC-RI's parts)
+    if core in _SMALL and not first:
+        return core.lower()
+    return core[:1] + core[1:].lower()
+
+
+def name_case(name: str) -> str:
+    """FPDS's all-caps name as prose writes it: "WASHINGTON HEADQUARTERS SERVICES (WHS)" -> "Washington Headquarters
+    Services (WHS)", "DEPT OF THE NAVY" -> "Dept of the Navy". Words of four letters or fewer (unless in _WORDS) and
+    words with no vowel are taken as acronyms and kept (WHS, PAE, NIWC, SIIE, ACC-RI); so are words with digits and
+    anything in parentheses. Each part of a hyphenated word is judged on its own."""
+    out = []
+    for i, w in enumerate(name.split()):
+        m = re.fullmatch(r"([(\[]?)(.*?)([),.;:/\]]*)", w)
+        pre, core, post = m.group(1), m.group(2), m.group(3)
+        if not core or not core.isupper() or pre:
+            out.append(w)
+            continue
+        out.append(pre + "-".join(_word_case(part, i == 0) for part in core.split("-")) + post)
+    return " ".join(out)
+
+
+def recase_names(text: str, p: dict) -> str:
+    """The model copies FPDS's all-caps agency, office and vendor names into its sentences ("The WASHINGTON
+    HEADQUARTERS SERVICES (WHS) new agreement", 2026-12-21 issue); each name of the pick's records that appears
+    as written is shown in name_case. Longest first, so "WASHINGTON HEADQUARTERS SERVICES (WHS)" goes before
+    "WASHINGTON HEADQUARTERS SERVICES"."""
+    names = {r.get(f) for r in p.get("records") or [] for f in NAME_FIELDS if r.get(f)}
+    for n in sorted((n for n in names if n.isupper() and len(n.split()) >= 2), key=len, reverse=True):
+        text = re.sub(r"(?<![\w])" + re.escape(n) + r"(?![\w])", lambda m: name_case(m.group(0)), text)
+    return text
+
+
 def shown(p: dict, field: str) -> str:
-    """A saved pick's headline or why as the email and site show it: reround against the pick's amounts."""
-    return reround(p.get(field) or "", pick_amounts(p))
+    """A saved pick's headline or why as the email and site show it: reround against the pick's amounts, and FPDS's
+    all-caps names in name_case (recase_names)."""
+    return recase_names(reround(p.get(field) or "", pick_amounts(p)), p)
 
 # Claims about the records that the quote and dollar checks don't cover. A review of the four issues of
 # 2026-10-22 to 2026-11-09 (20 picks) found every such claim right except one rank claim: "These are the
