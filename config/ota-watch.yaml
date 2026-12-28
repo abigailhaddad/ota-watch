@@ -124,12 +124,12 @@ subject:
 #   the "usage" logged by each digest run matches it): the largest run is 46556992398 (the 2026-12-01 issue, 358
 #   records): picks 83,268 in / 1,974 out $0.373, opening 21,149 / 1,656 $0.118, subject (Haiku) 2,003 / 887 $0.0006,
 #   $0.49 in all; the largest picks call alone is run 45289882983 (2026-11-23, 479 records, 112,053 in / 944 out),
-#   $0.47. 2.0 is 4.1x the largest run.
+#   $0.47. The 2026-12-28 issue was larger (run 52290404184: $0.76 in all), so 3.0 is 3.9x the largest run.
 spend:
   prices:
     claude-opus-5-5: [4.0, 20.0]
     claude-haiku-5-5: [0.10, 0.50]
-  cap_usd_per_run: 2.0
+  cap_usd_per_run: 3.0
 
 # text: every word a reader sees on the site and in the RSS feed (ota_watch/site.py). The name is also the
 # Buttondown topic tag. Values are HTML: {placeholders} are filled by the code (already escaped); text without
